@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // setupPBFRegion writes a minimal PBF file for a region into pbfDir and returns

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // ---------------------------------------------------------------------------

@@ -5,8 +5,8 @@ import (
 	"math"
 	"sort"
 
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // FindCollections searches a slice of RoadCollections for entries whose Name

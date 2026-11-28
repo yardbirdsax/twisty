@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yardbirdsax/twisty/geo"
+	"github.com/yardbirdsax/twisty/internal/geo"
 	"github.com/yardbirdsax/twisty/internal/geojson"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 func TestCollectionsToGeoJSON(t *testing.T) {

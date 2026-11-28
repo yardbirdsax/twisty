@@ -75,7 +75,7 @@ $(BENCHMARK_PBF):
 
 benchmark-go: $(BENCHMARK_PBF)
 	BENCHMARK_PBF=$(abspath $(BENCHMARK_PBF)) BENCHMARK_OUTPUT=$(BENCHMARK_OUTPUT) \
-	  go test -bench=BenchmarkConvert -benchtime=1x -v ./osmconv/
+	  go test -bench=BenchmarkConvert -benchtime=1x -v ./internal/osmconv/
 
 benchmark-osmium: $(BENCHMARK_PBF)
 	@echo "Input:  $$(du -h $(BENCHMARK_PBF) | cut -f1) $(BENCHMARK_PBF)"

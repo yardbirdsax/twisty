@@ -3,8 +3,8 @@ package diag
 import (
 	"math"
 
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // WayEndpoint represents one end of a way (first or last geometry node).

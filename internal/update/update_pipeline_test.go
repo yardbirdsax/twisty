@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // pipelineEnv is a staged Overpass install with vermont, maine and

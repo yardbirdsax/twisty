@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yardbirdsax/twisty/geocode"
-	"github.com/yardbirdsax/twisty/gpx"
-	"github.com/yardbirdsax/twisty/quality"
-	"github.com/yardbirdsax/twisty/route"
+	"github.com/yardbirdsax/twisty/internal/geocode"
+	"github.com/yardbirdsax/twisty/internal/gpx"
+	"github.com/yardbirdsax/twisty/internal/quality"
+	"github.com/yardbirdsax/twisty/internal/route"
 )
 
 // ─── execRoute ────────────────────────────────────────────────────────────────

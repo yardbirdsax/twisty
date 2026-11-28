@@ -13,7 +13,7 @@ import (
 
 	"github.com/yardbirdsax/twisty/internal/progress"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // e2eDataDir is the data directory for end-to-end validation.

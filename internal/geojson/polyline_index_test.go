@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yardbirdsax/twisty/geo"
+	"github.com/yardbirdsax/twisty/internal/geo"
 )
 
 // isNearPolyline is the linear-scan reference for PolylineIndex.Near: it checks

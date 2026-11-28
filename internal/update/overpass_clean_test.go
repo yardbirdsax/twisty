@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // setupOverpassDataDir creates a populated overpass data directory with all

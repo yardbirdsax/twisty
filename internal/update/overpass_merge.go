@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // convertWorkers is how many stale regions convert at the same time.

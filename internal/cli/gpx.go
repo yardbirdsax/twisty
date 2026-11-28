@@ -6,7 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/yardbirdsax/twisty/gpx"
+	"github.com/yardbirdsax/twisty/internal/gpx"
 )
 
 func newGpxCmd(googleAPIKey string) *cobra.Command {

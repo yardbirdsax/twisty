@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"github.com/yardbirdsax/twisty/internal/diag"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 func main() {

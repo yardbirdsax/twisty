@@ -14,7 +14,7 @@ import (
 
 	"github.com/yardbirdsax/twisty/internal/progress"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 func concurrentRegions(n int) []string {

@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yardbirdsax/twisty/geocode"
+	"github.com/yardbirdsax/twisty/internal/geocode"
 	"github.com/yardbirdsax/twisty/internal/progress"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // ─── execScore ───────────────────────────────────────────────────────────────

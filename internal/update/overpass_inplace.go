@@ -9,7 +9,7 @@ import (
 
 	"github.com/yardbirdsax/twisty/internal/progress"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 const defaultOverpassReadyTimeout = 30 * time.Minute

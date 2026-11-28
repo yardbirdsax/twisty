@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 func TestFilterFeaturesByBBox_segmentEndInsideBBox(t *testing.T) {

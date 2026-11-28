@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/yardbirdsax/twisty/internal/diag"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // captureLogs routes the default slog logger to a buffer for the duration of

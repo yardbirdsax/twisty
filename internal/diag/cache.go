@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // CacheConfig holds paths to the Overpass and score cache directories.

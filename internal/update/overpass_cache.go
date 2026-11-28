@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // cacheMeta holds the PBF file metadata stored alongside a cache file.

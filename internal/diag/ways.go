@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // WayMatch is a way found in the Overpass tile cache together with the tile it

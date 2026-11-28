@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // syntheticTileJSON builds a minimal valid Overpass JSON payload with the given way ID

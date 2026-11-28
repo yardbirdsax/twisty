@@ -3,7 +3,7 @@ package diag
 import (
 	"testing"
 
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 func TestTracePA339(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // TermConvertBar is an in-place terminal progress bar for PBF-to-BZ2 conversion.

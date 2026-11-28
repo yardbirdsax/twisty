@@ -42,7 +42,7 @@ import (
 
 	"github.com/yardbirdsax/twisty/internal/progress"
 
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // tinyPBFUpstream is an UpstreamClient whose single region serves the minimal

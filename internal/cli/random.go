@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/geocode"
-	"github.com/yardbirdsax/twisty/gpx"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/geocode"
+	"github.com/yardbirdsax/twisty/internal/gpx"
 	"github.com/yardbirdsax/twisty/internal/progress"
-	"github.com/yardbirdsax/twisty/quality"
-	"github.com/yardbirdsax/twisty/route"
-	"github.com/yardbirdsax/twisty/waypoint"
+	"github.com/yardbirdsax/twisty/internal/quality"
+	"github.com/yardbirdsax/twisty/internal/route"
+	"github.com/yardbirdsax/twisty/internal/waypoint"
 )
 
 // ─── execRandom ───────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ package geojson
 import (
 	"math"
 
-	"github.com/yardbirdsax/twisty/geo"
+	"github.com/yardbirdsax/twisty/internal/geo"
 )
 
 const (

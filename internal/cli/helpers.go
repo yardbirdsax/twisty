@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/yardbirdsax/twisty/geo"
+	"github.com/yardbirdsax/twisty/internal/geo"
 	"github.com/yardbirdsax/twisty/internal/update"
-	"github.com/yardbirdsax/twisty/quality"
-	"github.com/yardbirdsax/twisty/route"
-	"github.com/yardbirdsax/twisty/waypoint"
+	"github.com/yardbirdsax/twisty/internal/quality"
+	"github.com/yardbirdsax/twisty/internal/route"
+	"github.com/yardbirdsax/twisty/internal/waypoint"
 )
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────

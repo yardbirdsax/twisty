@@ -21,12 +21,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/geocode"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/geocode"
 	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/internal/geojson"
-	"github.com/yardbirdsax/twisty/quality"
-	"github.com/yardbirdsax/twisty/route"
+	"github.com/yardbirdsax/twisty/internal/quality"
+	"github.com/yardbirdsax/twisty/internal/route"
 )
 
 //go:embed static/statusManager.js

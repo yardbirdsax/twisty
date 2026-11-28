@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/progress"
-	"github.com/yardbirdsax/twisty/osmconv"
+	"github.com/yardbirdsax/twisty/internal/osmconv"
 )
 
 // UpdateLocations are the user-chosen directories of `twisty update`; empty

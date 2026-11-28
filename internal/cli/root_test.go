@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 func TestScoreFlagSetAddressRequired(t *testing.T) {

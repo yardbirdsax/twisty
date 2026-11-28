@@ -3,7 +3,7 @@ package geojson
 import (
 	"fmt"
 
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 type SegmentProps struct {

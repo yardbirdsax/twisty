@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/geojson"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 const diagHTML = `<!DOCTYPE html>

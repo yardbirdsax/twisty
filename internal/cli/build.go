@@ -4,8 +4,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/internal/routebuild"
-	"github.com/yardbirdsax/twisty/quality"
-	"github.com/yardbirdsax/twisty/route"
+	"github.com/yardbirdsax/twisty/internal/quality"
+	"github.com/yardbirdsax/twisty/internal/route"
 )
 
 func newBuildCmd() *cobra.Command {

@@ -1,8 +1,8 @@
 package diag
 
 import (
-	"github.com/yardbirdsax/twisty/geo"
-	"github.com/yardbirdsax/twisty/quality"
+	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/quality"
 )
 
 // PipelineResult holds the output of SimulatePipeline.
