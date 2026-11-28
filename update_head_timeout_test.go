@@ -47,7 +47,7 @@ func TestGeofabrikDownload_NotSubjectToHeadTimeout(t *testing.T) {
 
 	up := geofabrikUpstream{client: srv.Client(), baseURL: srv.URL, headTimeout: 50 * time.Millisecond}
 	dest := t.TempDir() + "/r.osm.pbf"
-	if _, err := up.Download(context.Background(), "north-america/us/vermont", dest, nil); err != nil {
+	if _, err := up.Download(context.Background(), "north-america/us/vermont", dest, NoopFileDownloadProgress{}); err != nil {
 		t.Fatalf("download should not be bound by head timeout: %v", err)
 	}
 }
