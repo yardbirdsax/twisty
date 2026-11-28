@@ -6,7 +6,7 @@ import (
 )
 
 // encodeP6Polyline encodes lat/lon pairs using Google Polyline format at precision 6.
-// Mirrors the algorithm in route/valhalla_test.go for use in main package tests.
+// Mirrors the algorithm in route/valhalla_test.go for use in routebuild tests.
 func encodeP6Polyline(coords [][2]float64) string {
 	encode := func(v int) string {
 		v <<= 1
@@ -33,5 +33,3 @@ func encodeP6Polyline(coords [][2]float64) string {
 	}
 	return sb.String()
 }
-
-// TestRunRandomE2EWithSyntheticCache verifies the full random flow produces a GPX file
