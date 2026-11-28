@@ -58,8 +58,32 @@ func (c *headCache) Head(ctx context.Context, region string) (UpstreamInfo, erro
 		c.entries[region] = e
 	}
 	c.mu.Unlock()
-	e.once.Do(func() { e.info, e.err = c.UpstreamClient.Head(ctx, region) })
+	e.once.Do(func() {
+		if err := ctx.Err(); err != nil {
+			e.err = err
+			return
+		}
+		e.info, e.err = c.UpstreamClient.Head(ctx, region)
+	})
 	return e.info, e.err
+}
+
+// prefetch checks the given regions upstream concurrently, at most
+// maxConcurrentHeads at a time, filling the cache. Regions not yet started
+// when ctx is cancelled are skipped.
+func (c *headCache) prefetch(ctx context.Context, regions []string) {
+	sem := make(chan struct{}, maxConcurrentHeads)
+	var wg sync.WaitGroup
+	for _, r := range regions {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(r string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			c.Head(ctx, r)
+		}(r)
+	}
+	wg.Wait()
 }
 
 // DataRoot locates twisty's on-disk state. Tests point it at a temp directory.
@@ -297,7 +321,20 @@ func Update(ctx context.Context, deps UpdateDeps, opts UpdateOptions) (UpdateRep
 	}
 
 	// A region loaded in both services is checked upstream once per run.
-	deps.Upstream = newHeadCache(deps.Upstream)
+	cache := newHeadCache(deps.Upstream)
+	deps.Upstream = cache
+	var distinct []string
+	seen := map[string]bool{}
+	for _, svc := range services {
+		for _, r := range loadedRegions(deps.Root, svc) {
+			if !seen[r] {
+				seen[r] = true
+				distinct = append(distinct, r)
+			}
+		}
+	}
+	deps.logf("checking %d region(s) upstream", len(distinct))
+	cache.prefetch(ctx, distinct)
 
 	var rep UpdateReport
 	for _, svc := range services {
@@ -406,3 +443,6 @@ func loadedRegions(root DataRoot, svc Service) []string {
 	}
 	return out
 }
+
+// maxConcurrentHeads caps in-flight upstream HEAD requests.
+const maxConcurrentHeads = 4

@@ -14,7 +14,7 @@ import (
 // ─── fakes ───────────────────────────────────────────────────────────────────
 
 type fakeUpstream struct {
-	// mu guards downloads: regions download concurrently.
+	// mu guards heads and downloads: regions download concurrently.
 	mu    sync.Mutex
 	info  map[string]UpstreamInfo
 	err   map[string]error
@@ -52,7 +52,9 @@ func (f *fakeUpstream) Download(ctx context.Context, region, destPath string, fp
 }
 
 func (f *fakeUpstream) Head(_ context.Context, region string) (UpstreamInfo, error) {
+	f.mu.Lock()
 	f.heads = append(f.heads, region)
+	f.mu.Unlock()
 	if err := f.err[region]; err != nil {
 		return UpstreamInfo{}, err
 	}
