@@ -5,15 +5,18 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/yardbirdsax/twisty/internal/update"
 )
 
 func TestUpdateCmd_FlagsMapToOptions(t *testing.T) {
-	var got UpdateOptions
-	cmd := newUpdateCmdWith(func(_ context.Context, opts UpdateOptions, _ UpdateLocations, _ io.Writer) error {
+	var got update.UpdateOptions
+	cmd := newUpdateCmdWith(func(_ context.Context, opts update.UpdateOptions, _ update.UpdateLocations, _ io.Writer) error {
 		got = opts
 		return nil
 	})
@@ -23,15 +26,15 @@ func TestUpdateCmd_FlagsMapToOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := UpdateOptions{Only: "overpass", Force: true, DryRun: true, InPlace: true}
+	want := update.UpdateOptions{Only: "overpass", Force: true, DryRun: true, InPlace: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("options = %+v, want %+v", got, want)
 	}
 }
 
 func TestUpdateCmd_DefaultsAreOff(t *testing.T) {
-	var got UpdateOptions
-	cmd := newUpdateCmdWith(func(_ context.Context, opts UpdateOptions, _ UpdateLocations, _ io.Writer) error {
+	var got update.UpdateOptions
+	cmd := newUpdateCmdWith(func(_ context.Context, opts update.UpdateOptions, _ update.UpdateLocations, _ io.Writer) error {
 		got = opts
 		return nil
 	})
@@ -39,14 +42,14 @@ func TestUpdateCmd_DefaultsAreOff(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, UpdateOptions{}) {
+	if !reflect.DeepEqual(got, update.UpdateOptions{}) {
 		t.Errorf("options = %+v, want zero value", got)
 	}
 }
 
 func TestUpdateCmd_RunnerErrorIsReturned(t *testing.T) {
 	want := errors.New("boom")
-	cmd := newUpdateCmdWith(func(context.Context, UpdateOptions, UpdateLocations, io.Writer) error { return want })
+	cmd := newUpdateCmdWith(func(context.Context, update.UpdateOptions, update.UpdateLocations, io.Writer) error { return want })
 	cmd.SetArgs(nil)
 	if err := cmd.Execute(); !errors.Is(err, want) {
 		t.Errorf("err = %v, want %v", err, want)
@@ -65,65 +68,78 @@ func TestUpdateCmd_RegisteredOnRoot(t *testing.T) {
 	}
 }
 
-func TestRenderUpdateReport(t *testing.T) {
-	rep := UpdateReport{Services: []ServiceReport{
-		{Service: "valhalla", Outcome: OutcomeChanged, Regions: []RegionStatus{
-			{Region: "us/vermont", Changed: true, Reason: "upstream newer", DataAge: 36 * time.Hour, HasDataAge: true},
-			{Region: "us/maine", Reason: "up to date"},
-		}},
-		{Service: "overpass", Outcome: OutcomeFailed, Detail: "checking upstream: us/maine: HEAD: 503"},
-	}}
-	var buf bytes.Buffer
+func TestUpdateCmd_DataAndCacheDirFlagsMapToLocations(t *testing.T) {
+	var got update.UpdateLocations
+	cmd := newUpdateCmdWith(func(_ context.Context, _ update.UpdateOptions, loc update.UpdateLocations, _ io.Writer) error {
+		got = loc
+		return nil
+	})
+	cmd.SetArgs([]string{"--data-dir", "/d", "--cache-dir", "/c/overpass"})
 
-	renderUpdateReport(&buf, rep, UpdateOptions{DryRun: true})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
 
-	out := buf.String()
-	for _, want := range []string{
-		"valhalla: changed",
-		"us/vermont", "changed (upstream newer)", "data age 1d12h",
-		"us/maine", "unchanged",
-		"overpass: failed", "HEAD: 503",
-		"dry run",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing %q:\n%s", want, out)
-		}
+	if want := (update.UpdateLocations{DataDir: "/d", CacheDir: "/c/overpass"}); got != want {
+		t.Errorf("locations = %+v, want %+v", got, want)
 	}
 }
 
-func TestRenderUpdateReport_NothingChanged(t *testing.T) {
-	rep := UpdateReport{Services: []ServiceReport{{Service: "valhalla", Outcome: OutcomeUnchanged}}}
-	var buf bytes.Buffer
-	renderUpdateReport(&buf, rep, UpdateOptions{})
-	if !strings.Contains(buf.String(), "Nothing to update") {
-		t.Errorf("output = %q", buf.String())
+func TestUpdateCmd_VerboseFlagMapsToOptions(t *testing.T) {
+	var got update.UpdateOptions
+	cmd := newUpdateCmdWith(func(_ context.Context, opts update.UpdateOptions, _ update.UpdateLocations, _ io.Writer) error {
+		got = opts
+		return nil
+	})
+	cmd.SetArgs([]string{"--verbose"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, update.UpdateOptions{Verbose: true}) {
+		t.Errorf("options = %+v, want only Verbose set", got)
 	}
 }
 
-func TestRenderUpdateReport_PrintsClearedCaches(t *testing.T) {
-	rep := UpdateReport{Services: []ServiceReport{
-		{Service: "overpass", Outcome: OutcomeUpdated, Detail: "cleared caches: /c/overpass, /c/scores"},
-	}}
+func TestUpdateCmd_VerboseFlagIsDocumentedInHelp(t *testing.T) {
+	cmd := newUpdateCmdWith(func(context.Context, update.UpdateOptions, update.UpdateLocations, io.Writer) error { return nil })
 	var buf bytes.Buffer
-
-	renderUpdateReport(&buf, rep, UpdateOptions{})
-
-	out := buf.String()
-	if !strings.Contains(out, "cleared caches: /c/overpass, /c/scores") {
-		t.Errorf("output missing cache removals:\n%s", out)
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(out, "not implemented") {
-		t.Errorf("output has stale message:\n%s", out)
+	if !strings.Contains(buf.String(), "--verbose") {
+		t.Errorf("help does not document --verbose:\n%s", buf.String())
 	}
 }
 
-func TestRenderUpdateReport_UnrefreshedChangeIsNotClaimedUnimplemented(t *testing.T) {
-	rep := UpdateReport{Services: []ServiceReport{{Service: "overpass", Outcome: OutcomeChanged}}}
-	var buf bytes.Buffer
+func TestBackfillCmd_HonoursDataDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	data := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(data, "valhalla"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "valhalla", ".regions"), []byte("europe/malta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pbfDir := filepath.Join(home, ".twisty", "pbf") // the default, never moved by --data-dir
+	if err := os.MkdirAll(pbfDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pbfDir, "europe_malta-latest.osm.pbf"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newUpdateCmd()
+	cmd.SetArgs([]string{"backfill-stamps", "--data-dir", data})
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
 
-	renderUpdateReport(&buf, rep, UpdateOptions{})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
 
-	if strings.Contains(buf.String(), "not implemented") {
-		t.Errorf("stale message in output:\n%s", buf.String())
+	if !strings.Contains(stderr.String(), "Seeded stamp for europe/malta") {
+		t.Error("backfill did not read the region list under --data-dir")
 	}
 }

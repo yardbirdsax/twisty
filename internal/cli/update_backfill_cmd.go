@@ -4,11 +4,13 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/yardbirdsax/twisty/internal/update"
 )
 
 // newUpdateBackfillCmd is `twisty update backfill-stamps`, the one-off
 // migration that seeds upstream stamps from PBF modification times.
-func newUpdateBackfillCmd(loc *UpdateLocations) *cobra.Command {
+func newUpdateBackfillCmd(loc *update.UpdateLocations) *cobra.Command {
 	return &cobra.Command{
 		Use:   "backfill-stamps",
 		Short: "One-off: seed missing upstream stamps from PBF modification times",
@@ -19,7 +21,7 @@ func newUpdateBackfillCmd(loc *UpdateLocations) *cobra.Command {
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			seeded, err := BackfillUpstreamStamps(dataRootFor(*loc))
+			seeded, err := update.BackfillUpstreamStamps(update.DataRootFor(*loc))
 			if err != nil {
 				return err
 			}

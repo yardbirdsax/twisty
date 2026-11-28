@@ -1,0 +1,465 @@
+package update
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/pprof"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
+)
+
+const (
+	overpassContainerName = "twisty-overpass"
+	overpassImage         = "wiktorn/overpass-api"
+	overpassRepoURL       = "https://github.com/wiktorn/Overpass-API.git"
+	overpassVersion       = "0.7.62.4"
+	geofabrikBaseURL      = "https://download.geofabrik.de"
+	DefaultOverpassPort   = 8080
+)
+
+// convertRegionsWithProfile runs convertRegionsIncremental with optional CPU
+// profiling. If cpuprofile is non-empty, profiling starts before conversion and
+// the profile is flushed to that path on return (even on error).
+func convertRegionsWithProfile(allRegions []string, dataDir, pbfDir, cpuprofile string, stderr io.Writer) error {
+	if cpuprofile != "" {
+		profFile, err := os.Create(cpuprofile)
+		if err != nil {
+			return fmt.Errorf("creating CPU profile file: %w", err)
+		}
+		if err := pprof.StartCPUProfile(profFile); err != nil {
+			profFile.Close()
+			return fmt.Errorf("starting CPU profile: %w", err)
+		}
+		defer func() {
+			pprof.StopCPUProfile()
+			profFile.Close()
+			fmt.Fprintf(stderr, "CPU profile written to %s\n", cpuprofile)
+		}()
+	}
+	return convertRegionsIncremental(allRegions, dataDir, pbfDir, progress.NewConvertProgress(os.Stderr), stderr)
+}
+
+func RunOverpassStart(regions string, port int, dataDir string, cpuprofile string, stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	dataDir = resolveOverpassDataDir(dataDir)
+
+	// Parse new regions from the flag.
+	var newRegions []string
+	if regions != "" {
+		parts := strings.Split(regions, ",")
+		for _, r := range parts {
+			r = strings.TrimSpace(r)
+			if r != "" {
+				newRegions = append(newRegions, r)
+			}
+		}
+	}
+
+	pbfDir := resolvePBFDir("")
+	dbDir := filepath.Join(dataDir, "db")
+	mergedBZ2 := filepath.Join(dataDir, "merged.osm.bz2")
+	stampFile := filepath.Join(dataDir, ".regions")
+
+	// Create data directories.
+	if err := os.MkdirAll(pbfDir, 0o755); err != nil {
+		return fmt.Errorf("creating pbf dir: %w", err)
+	}
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		return fmt.Errorf("creating db dir: %w", err)
+	}
+
+	// Load previously loaded regions from stamp file and merge with new ones.
+	var existingRegions []string
+	if stamp, err := os.ReadFile(stampFile); err == nil {
+		for _, r := range strings.Split(strings.TrimSpace(string(stamp)), ",") {
+			r = strings.TrimSpace(r)
+			if r != "" {
+				existingRegions = append(existingRegions, r)
+			}
+		}
+	}
+
+	allRegions := mergeRegions(existingRegions, newRegions)
+	if len(allRegions) == 0 {
+		return fmt.Errorf("no regions specified and no cached regions found; use --regions to specify regions")
+	}
+	allRegionsKey := strings.Join(allRegions, ",")
+	existingKey := strings.Join(existingRegions, ",")
+
+	// If regions grew, wipe db and merged PBF to force re-import with full set.
+	if allRegionsKey != existingKey {
+		if len(existingRegions) > 0 {
+			fmt.Fprintf(stderr, "Adding new regions; re-importing with full set.\n")
+		}
+		if err := os.RemoveAll(dbDir); err != nil {
+			return fmt.Errorf("removing db dir: %w", err)
+		}
+		if err := os.MkdirAll(dbDir, 0o755); err != nil {
+			return fmt.Errorf("recreating db dir: %w", err)
+		}
+		if err := os.Remove(mergedBZ2); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("removing merged BZ2: %w", err)
+		}
+	}
+
+	// Collect URLs and dest paths for missing PBF files, then download in parallel.
+	downloadProgress := progress.NewDownloadProgress(os.Stderr)
+	var missingURLs, missingPaths []string
+	for _, region := range allRegions {
+		filename := pbfFilename(region)
+		destPath := filepath.Join(pbfDir, filename)
+		if _, err := os.Stat(destPath); os.IsNotExist(err) {
+			url := geofabrikPBFURL(geofabrikBaseURL, region)
+			fmt.Fprintf(stderr, "Downloading %s -> %s\n", url, destPath)
+			missingURLs = append(missingURLs, url)
+			missingPaths = append(missingPaths, destPath)
+		} else {
+			fmt.Fprintf(stderr, "PBF already exists: %s\n", destPath)
+		}
+	}
+	if len(missingURLs) > 0 {
+		if err := downloadPBFsParallel(missingURLs, missingPaths, downloadProgress); err != nil {
+			return fmt.Errorf("downloading PBF: %w", err)
+		}
+		downloadProgress.Done()
+	}
+
+	// Convert PBF files to per-region caches and merge into BZ2.
+	// The archive is only needed until the import completes; once it has, a
+	// removed archive is not a reason to convert again.
+	if overpassNeedsConversion(dataDir) {
+		if err := convertRegionsWithProfile(allRegions, dataDir, pbfDir, cpuprofile, stderr); err != nil {
+			return fmt.Errorf("converting regions: %w", err)
+		}
+	} else if _, err := os.Stat(mergedBZ2); err == nil {
+		fmt.Fprintf(stderr, "BZ2 already exists: %s\n", mergedBZ2)
+	} else {
+		fmt.Fprintf(stderr, "Import already completed; merged archive not needed.\n")
+	}
+
+	// Write stamp file.
+	if err := os.WriteFile(stampFile, []byte(allRegionsKey), 0o644); err != nil {
+		return fmt.Errorf("writing regions stamp: %w", err)
+	}
+
+	// If container is already running, just report the URL.
+	if isContainerRunning(overpassContainerName) {
+		fmt.Fprintf(stderr, "Overpass API already running: http://localhost:%d/api/interpreter\n", port)
+		return nil
+	}
+
+	// Ensure the Overpass image is built for the current architecture.
+	if err := ensureOverpassImage(dataDir); err != nil {
+		return fmt.Errorf("ensuring overpass image: %w", err)
+	}
+
+	// Remove any pre-existing stopped container.
+	dockerCmd("rm", overpassContainerName) //nolint:errcheck — ignore errors if not present
+
+	// Resolve absolute paths for volume mounts.
+	absDataDir, err := filepath.Abs(dataDir)
+	if err != nil {
+		return fmt.Errorf("resolving data dir: %w", err)
+	}
+	absMergedBZ2, err := filepath.Abs(mergedBZ2)
+	if err != nil {
+		return fmt.Errorf("resolving merged BZ2 path: %w", err)
+	}
+	if _, statErr := os.Stat(mergedBZ2); statErr != nil {
+		absMergedBZ2 = "" // imported database, archive removed: nothing to mount
+	}
+
+	runArgs := overpassContainerSpec(overpassContainerName, port, absDataDir+"/db", absMergedBZ2).dockerRunArgs(true)
+	out, err := dockerCmd(runArgs...)
+	if err != nil {
+		return fmt.Errorf("starting overpass container: %v\n%s", err, out)
+	}
+
+	endpoint := fmt.Sprintf("http://localhost:%d/api/interpreter", port)
+	fmt.Fprintf(stderr, "Overpass API starting. Streaming logs until ready...\n")
+	fmt.Fprintf(stderr, "Endpoint: %s\n\n", endpoint)
+
+	// Stream container logs in the background.
+	logCmd := exec.Command("docker", "logs", "-f", overpassContainerName)
+	logCmd.Stdout = stderr
+	logCmd.Stderr = stderr
+	if err := logCmd.Start(); err != nil {
+		fmt.Fprintf(stderr, "warning: could not stream container logs: %v\n", err)
+	}
+	defer func() {
+		if logCmd.Process != nil {
+			logCmd.Process.Kill()
+			logCmd.Wait()
+		}
+	}()
+
+	// Poll for readiness with a 30 minute timeout (imports can be slow).
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+
+	if err := waitForOverpass(ctx, endpoint); err != nil {
+		fmt.Fprintf(stderr, "\nOverpass API failed to become ready: %v\n", err)
+		fmt.Fprintf(stderr, "Container is still running. Use 'twisty overpass logs' to inspect.\n")
+		return fmt.Errorf("overpass API failed to become ready: %w", err)
+	}
+
+	if err := markOverpassImported(filepath.Join(dataDir, "db")); err != nil {
+		fmt.Fprintf(stderr, "warning: could not record completed import: %v\n", err)
+	}
+	fmt.Fprintf(stderr, "\nOverpass API is ready: %s\n", endpoint)
+	return nil
+}
+
+// overpassDockerRunArgs builds the arguments for `docker run` to start the
+// Overpass API container. Extracted for testability.
+func overpassDockerRunArgs(port int, absDBDir, absMergedBZ2 string) []string {
+	return []string{
+		"run", "-d",
+		"--name", overpassContainerName,
+		"--restart", "unless-stopped",
+		"-p", fmt.Sprintf("%d:80", port),
+		"-v", absDBDir + ":/db",
+		"-v", absMergedBZ2 + ":/data/planet.osm.bz2:ro",
+		"-e", "OVERPASS_MODE=init",
+		"-e", "OVERPASS_PLANET_URL=file:///data/planet.osm.bz2",
+		"-e", "OVERPASS_USE_AREAS=false",
+		"-e", "OVERPASS_META=no",
+		"-e", "OVERPASS_COMPRESSION=no",
+		overpassImage,
+	}
+}
+
+// probeOverpass sends a lightweight query to the Overpass API endpoint and
+// returns true if it gets an HTTP 200 response.
+func probeOverpass(endpoint string) bool {
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Post(endpoint, "application/x-www-form-urlencoded",
+		strings.NewReader("data=[out:json][timeout:1];out;"))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// waitForOverpass streams Docker container logs to logWriter while polling the
+// API endpoint. It returns nil when the API is ready, or an error if the
+// context is canceled (e.g. timeout).
+func waitForOverpass(ctx context.Context, endpoint string) error {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("timed out waiting for Overpass API to become ready")
+		case <-ticker.C:
+			if probeOverpass(endpoint) {
+				return nil
+			}
+		}
+	}
+}
+
+func RunOverpassStop(stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	dockerCmd("stop", overpassContainerName) //nolint:errcheck — ignore errors
+	fmt.Fprintln(stderr, "Overpass API stopped.")
+	return nil
+}
+
+func RunOverpassStatus(stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	if isContainerRunning(overpassContainerName) {
+		fmt.Fprintf(stderr, "Overpass API is running: http://localhost:%d/api/interpreter\n", DefaultOverpassPort)
+	} else {
+		fmt.Fprintln(stderr, "Overpass API is not running.")
+	}
+	return nil
+}
+
+func RunOverpassClean(dataDir string, stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	dataDir = resolveOverpassDataDir(dataDir)
+
+	dockerCmd("stop", overpassContainerName) //nolint:errcheck
+	if err := os.RemoveAll(dataDir); err != nil {
+		return fmt.Errorf("removing data dir %s: %w", dataDir, err)
+	}
+	fmt.Fprintf(stderr, "Overpass container stopped and data directory %q removed.\n", dataDir)
+	return nil
+}
+
+func RunOverpassLogs(_ int) error {
+	dockerPath, err := exec.LookPath("docker")
+	if err != nil {
+		return fmt.Errorf("docker not found in PATH: %w", err)
+	}
+	argv := []string{"docker", "logs", "-f", overpassContainerName}
+	if err := syscall.Exec(dockerPath, argv, os.Environ()); err != nil {
+		return fmt.Errorf("exec docker logs: %w", err)
+	}
+	return nil
+}
+
+func RunOverpassBuild(srcDir string, stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	// srcDir flag is not used as the data-dir source; use resolveOverpassDataDir for data location.
+	// If srcDir is empty, resolve via default data dir.
+	dataDir := resolveOverpassDataDir("")
+	if srcDir != "" {
+		dataDir = srcDir
+	}
+
+	if err := buildOverpassImage(dataDir); err != nil {
+		return fmt.Errorf("building overpass image: %w", err)
+	}
+	fmt.Fprintln(stderr, "Overpass image built successfully.")
+	return nil
+}
+
+// ensureOverpassImage checks if the Overpass image exists for the current
+// architecture and builds it if not.
+func ensureOverpassImage(dataDir string) error {
+	arch, err := imageArch(overpassImage)
+	if err == nil && arch == runtime.GOARCH {
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "Overpass image not found for %s; building from source...\n", runtime.GOARCH)
+	return buildOverpassImage(dataDir)
+}
+
+// imageArch returns the architecture of a local Docker image.
+func imageArch(image string) (string, error) {
+	out, err := dockerCmd("image", "inspect", image, "--format", "{{.Architecture}}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// buildOverpassImage clones the Overpass-API repo, generates a Dockerfile from
+// the template with the pinned version, and builds the Docker image.
+func buildOverpassImage(dataDir string) error {
+	srcDir := filepath.Join(dataDir, "overpass-src")
+
+	// Clone or update the repo.
+	if _, err := os.Stat(filepath.Join(srcDir, ".git")); os.IsNotExist(err) {
+		fmt.Fprintln(os.Stderr, "Cloning Overpass-API repository...")
+		if err := os.MkdirAll(filepath.Dir(srcDir), 0o755); err != nil {
+			return fmt.Errorf("creating source dir: %w", err)
+		}
+		if err := dockerCmdStreaming("git", "clone", "--depth=1", overpassRepoURL, srcDir); err != nil {
+			return fmt.Errorf("cloning repo: %w", err)
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "Updating Overpass-API repository...")
+		if err := dockerCmdStreaming("git", "-C", srcDir, "pull", "--ff-only"); err != nil {
+			return fmt.Errorf("updating repo: %w", err)
+		}
+	}
+
+	// Generate Dockerfile from template by substituting the version.
+	templatePath := filepath.Join(srcDir, "Dockerfile.template")
+	tmpl, err := os.ReadFile(templatePath)
+	if err != nil {
+		return fmt.Errorf("reading Dockerfile template: %w", err)
+	}
+	dockerfile := strings.NewReplacer(
+		"{version}", overpassVersion,
+		"{{", "{",
+		"}}", "}",
+	).Replace(string(tmpl))
+	dockerfilePath := filepath.Join(srcDir, "Dockerfile")
+	if err := os.WriteFile(dockerfilePath, []byte(dockerfile), 0o644); err != nil {
+		return fmt.Errorf("writing Dockerfile: %w", err)
+	}
+
+	// Patch requirements.txt: upstream pins osmium~=3.7.0 which has no ARM64 wheel.
+	reqPath := filepath.Join(srcDir, "requirements.txt")
+	reqData, err := os.ReadFile(reqPath)
+	if err != nil {
+		return fmt.Errorf("reading requirements.txt: %w", err)
+	}
+	patched := strings.ReplaceAll(string(reqData), "osmium~=3.7.0", "osmium>=3.7.0")
+	if err := os.WriteFile(reqPath, []byte(patched), 0o644); err != nil {
+		return fmt.Errorf("writing requirements.txt: %w", err)
+	}
+
+	fmt.Fprintf(os.Stderr, "Building Overpass image (v%s)...\n", overpassVersion)
+	buildArgs := overpassImageBuildArgs(srcDir)
+	if err := dockerCmdStreaming("docker", buildArgs...); err != nil {
+		return fmt.Errorf("docker build: %w", err)
+	}
+	return nil
+}
+
+// overpassImageBuildArgs returns the docker build arguments for building the
+// Overpass image. Extracted for testability.
+func overpassImageBuildArgs(buildContext string) []string {
+	args := []string{"build"}
+	if runtime.GOARCH == "arm64" {
+		args = append(args, "--platform", "linux/arm64")
+	}
+	args = append(args, "-t", overpassImage, buildContext)
+	return args
+}
+
+// dockerCmd runs a docker subcommand, captures combined output, and returns it.
+func dockerCmd(args ...string) (string, error) {
+	cmd := exec.Command("docker", args...)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// dockerCmdStreaming runs a command with stdout and stderr wired to os.Stderr
+// so the user can see real-time progress output.
+func dockerCmdStreaming(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// isContainerRunning returns true when the named Docker container is running.
+func isContainerRunning(name string) bool {
+	out, err := dockerCmd("inspect", "-f", "{{.State.Running}}", name)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(out, "true")
+}
+
+// resolveOverpassDataDir returns dir if non-empty, otherwise defaults to
+// ~/.twisty/overpass (matching the home-directory cache pattern used by
+// other twisty commands).
+func resolveOverpassDataDir(dir string) string {
+	if dir != "" {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatalf("cannot determine home directory: %v", err)
+	}
+	return filepath.Join(home, ".twisty", "overpass")
+}

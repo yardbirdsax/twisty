@@ -6,7 +6,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/yardbirdsax/twisty/geo"
+	"github.com/yardbirdsax/twisty/internal/update"
 	"github.com/yardbirdsax/twisty/quality"
 	"github.com/yardbirdsax/twisty/route"
 	"github.com/yardbirdsax/twisty/waypoint"
@@ -155,4 +158,13 @@ func printSummary(routes []route.Route, selectedIdx int, outPath string, showAll
 		len(selected.Points),
 	)
 	fmt.Printf("GPX written to %s\n", outPath)
+}
+
+// refuseDuringUpdate is a cobra PreRunE for commands that must not run while
+// `twisty update` is swapping data underneath them.
+func refuseDuringUpdate(cmd *cobra.Command, args []string) error {
+	if pid, held := update.UpdateRunning(); held {
+		return fmt.Errorf("twisty update is running (pid %d); wait for it to finish before running `%s`", pid, cmd.CommandPath())
+	}
+	return nil
 }
