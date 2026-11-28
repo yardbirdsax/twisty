@@ -73,7 +73,7 @@ func runUpdate(ctx context.Context, opts UpdateOptions, loc UpdateLocations, out
 	if opts.Verbose {
 		start := time.Now()
 		deps.Logf = func(format string, args ...any) {
-			fmt.Fprintf(out, "[%8.3fs] %s\n", time.Since(start).Seconds(), fmt.Sprintf(format, args...))
+			fmt.Fprintf(os.Stderr, "[%8.3fs] %s\n", time.Since(start).Seconds(), fmt.Sprintf(format, args...))
 		}
 	}
 	return runUpdateWith(ctx, deps, opts, out)
