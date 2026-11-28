@@ -31,7 +31,7 @@ go.work.sum
 # .idea/
 # .vscode/
 
-twisty
+/twisty
 *.kml
 
 # Local Overpass API data
