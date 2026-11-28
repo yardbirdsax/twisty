@@ -30,7 +30,7 @@ build: ## Build the twisty binary with the Google API key injected from the macO
 		exit 1; \
 	fi
 	@mkdir -p bin
-	go build -ldflags "$(GOOGLE_LDFLAGS)" -o bin/twisty .
+	go build -ldflags "$(GOOGLE_LDFLAGS)" -o bin/twisty ./cmd/twisty
 
 .PHONY: install
 install: ## Install the twisty binary to $(GOPATH)/bin with the Google API key injected from the macOS keychain.
@@ -39,7 +39,7 @@ install: ## Install the twisty binary to $(GOPATH)/bin with the Google API key i
 		echo "  security add-generic-password -s twisty/build/google/api-key -a twisty -w '<value>'"; \
 		exit 1; \
 	fi
-	go install -ldflags "$(GOOGLE_LDFLAGS)" .
+	go install -ldflags "$(GOOGLE_LDFLAGS)" ./cmd/twisty
 
 # --- Local Overpass API ---
 OVERPASS_ARGS ?=
@@ -47,19 +47,19 @@ OVERPASS_ARGS ?=
 .PHONY: overpass-start overpass-stop overpass-status overpass-clean overpass-logs
 
 overpass-start:
-	go run . overpass start $(OVERPASS_ARGS)
+	go run ./cmd/twisty overpass start $(OVERPASS_ARGS)
 
 overpass-stop:
-	go run . overpass stop
+	go run ./cmd/twisty overpass stop
 
 overpass-status:
-	go run . overpass status
+	go run ./cmd/twisty overpass status
 
 overpass-clean:
-	go run . overpass clean
+	go run ./cmd/twisty overpass clean
 
 overpass-logs:
-	go run . overpass logs
+	go run ./cmd/twisty overpass logs
 
 # --- Benchmarks ---
 BENCHMARK_PBF    ?= .benchmark-data/north-america_us_pennsylvania-latest.osm.pbf
