@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"bytes"
 	"context"
 	"fmt"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 // rangeServer serves a file like Geofabrik: Last-Modified and ETag headers and

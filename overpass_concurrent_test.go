@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"bytes"
 	"fmt"
 	"io"
@@ -12,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/yardbirdsax/twisty/osmconv"
 )

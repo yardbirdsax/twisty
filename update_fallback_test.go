@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"bytes"
 	"context"
 	"log"
@@ -13,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 const fallbackRegion = "north-america/us/vermont"

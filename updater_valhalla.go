@@ -3,11 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"golang.org/x/sync/errgroup"
 )

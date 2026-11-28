@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log"
 	"net/http"
@@ -16,6 +15,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/spf13/cobra"
 )

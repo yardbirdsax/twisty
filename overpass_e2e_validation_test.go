@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"compress/bzip2"
 	"flag"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/yardbirdsax/twisty/osmconv"
 )
@@ -31,7 +32,7 @@ var (
 		"north-america/us/new-hampshire",
 		"north-america/us/rhode-island",
 	}
-	e2eRegion5 = "north-america/us/vermont"
+	e2eRegion5  = "north-america/us/vermont"
 	e2eRegions5 = append(append([]string{}, e2eRegions4...), e2eRegion5)
 )
 
@@ -47,7 +48,7 @@ func TestE2E_DownloadPBFs(t *testing.T) {
 		t.Fatalf("creating pbf dir: %v", err)
 	}
 
-	progress := progress.NewDownloadProgress(os.Stderr)
+	dp := progress.NewDownloadProgress(os.Stderr)
 	for i, region := range e2eRegions5 {
 		filename := pbfFilename(region)
 		destPath := filepath.Join(pbfDir, filename)
@@ -57,12 +58,12 @@ func TestE2E_DownloadPBFs(t *testing.T) {
 		}
 		url := geofabrikPBFURL(geofabrikBaseURL, region)
 		t.Logf("Downloading %s -> %s", url, destPath)
-		fp := progress.StartFile(destPath, i, len(e2eRegions5), -1)
+		fp := dp.StartFile(destPath, i, len(e2eRegions5), -1)
 		if err := downloadPBF(url, destPath, fp); err != nil {
 			t.Fatalf("downloading %s: %v", url, err)
 		}
 	}
-	progress.Done()
+	dp.Done()
 }
 
 // TestE2E_4RegionColdCache times a full 4-region conversion from cold cache.
@@ -211,7 +212,7 @@ func TestE2E_SpeedupSummary(t *testing.T) {
 		t.Fatalf("reading incremental timing: %v", err)
 	}
 
-	speedup := 1.0 - (float64(incr)/float64(full5))
+	speedup := 1.0 - (float64(incr) / float64(full5))
 	t.Logf("5-region cold-cache time:           %s", time.Duration(full5))
 	t.Logf("Incremental 5th-region time:         %s", time.Duration(incr))
 	t.Logf("Speedup (1 - incr/full5):            %.1f%%", speedup*100)

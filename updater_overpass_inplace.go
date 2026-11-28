@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/yardbirdsax/twisty/osmconv"
 )

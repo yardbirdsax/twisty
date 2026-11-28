@@ -1,11 +1,12 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 // startCall is one progress.DownloadProgress.StartFile call.

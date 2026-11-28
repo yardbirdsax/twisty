@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"fmt"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 // ─── fakes ───────────────────────────────────────────────────────────────────
@@ -73,8 +74,8 @@ type updaterEnv struct {
 	upstream *fakeUpstream
 	runtime  *fakeRuntime
 	now      time.Time
-	headers  map[string]time.Time // region -> PBF header data timestamp
-	progress progress.DownloadProgress     // download progress sink (nil = none)
+	headers  map[string]time.Time      // region -> PBF header data timestamp
+	progress progress.DownloadProgress // download progress sink (nil = none)
 }
 
 func newUpdaterEnv(t *testing.T) *updaterEnv {

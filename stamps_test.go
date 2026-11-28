@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"errors"
 	"net/http"
@@ -10,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 func TestDownloadPBF_RecordsUpstreamStamp(t *testing.T) {

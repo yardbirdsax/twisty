@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 // resolvePBFDir returns the shared PBF cache directory. If dataDir is non-empty
@@ -55,14 +56,14 @@ func mergeRegions(existing, add []string) []string {
 // downloadPBFsParallel downloads all urls[i] to destPaths[i] concurrently.
 // All downloads start simultaneously; the first error is returned after all
 // goroutines finish.
-func downloadPBFsParallel(urls, destPaths []string, progress progress.DownloadProgress) error {
+func downloadPBFsParallel(urls, destPaths []string, dp progress.DownloadProgress) error {
 	errs := make([]error, len(urls))
 	var wg sync.WaitGroup
 	for i := range urls {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			fp := progress.StartFile(destPaths[idx], idx, len(urls), -1)
+			fp := dp.StartFile(destPaths[idx], idx, len(urls), -1)
 			errs[idx] = downloadPBF(urls[idx], destPaths[idx], fp)
 		}(i)
 	}

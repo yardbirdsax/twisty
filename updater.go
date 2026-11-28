@@ -3,12 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 // ─── injected dependencies ───────────────────────────────────────────────────

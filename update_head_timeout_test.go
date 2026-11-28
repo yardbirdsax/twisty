@@ -1,13 +1,14 @@
 package main
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 )
 
 func TestGeofabrikHead_StalledServerFailsWithinTimeout(t *testing.T) {

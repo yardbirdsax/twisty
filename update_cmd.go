@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"net/http"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/spf13/cobra"
 

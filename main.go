@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log/slog"
 	"math"
@@ -12,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/geo"

@@ -735,4 +735,3 @@ func TestScoreClearCacheFlag(t *testing.T) {
 		t.Errorf("stderr missing 'Score cache cleared.'; got: %s", stderrStr)
 	}
 }
-

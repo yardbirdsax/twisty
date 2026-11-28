@@ -27,7 +27,6 @@ package main
 // not available locally; the image is never pulled.
 
 import (
-	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"fmt"
 	"io"
@@ -40,6 +39,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/progress"
 
 	"github.com/yardbirdsax/twisty/osmconv"
 )
