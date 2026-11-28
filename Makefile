@@ -4,8 +4,8 @@
 # Run `make test-integration` to execute the full test suite including integration tests.
 test:
 	go test -short ./...
-	node --test static/statusManager.test.js
-	node --test static/build.test.js
+	node --test internal/routebuild/static/statusManager.test.js
+	node --test internal/routebuild/static/build.test.js
 
 test-integration:
 	go test ./...

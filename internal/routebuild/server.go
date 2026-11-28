@@ -1,8 +1,10 @@
 // route_build.go
-package cli
+// Package routebuild serves the interactive route-build web UI.
+package routebuild
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -19,54 +21,57 @@ import (
 	"sync"
 	"time"
 
-	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/geo"
 	"github.com/yardbirdsax/twisty/geocode"
 	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 	"github.com/yardbirdsax/twisty/route"
-	"github.com/yardbirdsax/twisty/static"
 )
 
-var (
-	statusManagerJS = static.StatusManagerJS
-	buildHTML       = static.BuildHTML
-	buildJS         = static.BuildJS
-)
+//go:embed static/statusManager.js
+var statusManagerJS string
+
+//go:embed static/build.html
+var buildHTML string
+
+//go:embed static/build.js
+var buildJS string
 
 const defaultNominatimBase = "https://nominatim.openstreetmap.org"
 
-type buildParams struct {
-	address     string
-	port        int
-	overpassURL string
-	cacheDir    string
-	tileSize    float64
-	fetchDelay  string
-	verbose     bool
-	valhallaURL string // base URL for the Valhalla routing API
-	pprofAddr   string // loopback address for the pprof server; "off" disables it
-	diagDir     string // where automatic high-CPU captures are written
+// Params configures Run.
+type Params struct {
+	Address     string
+	Port        int
+	OverpassURL string
+	CacheDir    string
+	TileSize    float64
+	FetchDelay  string
+	Verbose     bool
+	ValhallaURL string // base URL for the Valhalla routing API
+	PprofAddr   string // loopback address for the pprof server; "off" disables it
+	DiagDir     string // where automatic high-CPU captures are written
 }
 
-func execBuild(p buildParams) error {
-	if p.address == "" {
+// Run starts the route-build web server and blocks until it exits.
+func Run(p Params) error {
+	if p.Address == "" {
 		return fmt.Errorf("--address is required")
 	}
 
-	if p.verbose {
+	if p.Verbose {
 		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 			Level: slog.LevelDebug,
 		})))
 	}
 
-	_, stopPprof, err := diag.StartPprof(p.pprofAddr, os.Stderr)
+	_, stopPprof, err := diag.StartPprof(p.PprofAddr, os.Stderr)
 	if err != nil {
 		return err
 	}
 	defer stopPprof()
-	diagDir := p.diagDir
+	diagDir := p.DiagDir
 	if diagDir == "" {
 		home, _ := os.UserHomeDir()
 		diagDir = filepath.Join(home, ".twisty", "diag")
@@ -75,12 +80,12 @@ func execBuild(p buildParams) error {
 	defer stopStats()
 	diag.StartStatsLogger(statsCtx, diag.StatsInterval, diagDir, diag.DefaultHotTracker())
 
-	center, err := geocode.Resolve(p.address, "Center")
+	center, err := geocode.Resolve(p.Address, "Center")
 	if err != nil {
 		return fmt.Errorf("geocoding address: %w", err)
 	}
 
-	cacheDir := p.cacheDir
+	cacheDir := p.CacheDir
 	if cacheDir == "" {
 		home, _ := os.UserHomeDir()
 		cacheDir = home + "/.twisty/cache/overpass/"
@@ -91,11 +96,11 @@ func execBuild(p buildParams) error {
 
 	srv := &buildServer{
 		center:      center,
-		overpassURL: p.overpassURL,
-		valhallaURL: p.valhallaURL,
+		overpassURL: p.OverpassURL,
+		valhallaURL: p.ValhallaURL,
 		cacheDir:    cacheDir,
-		tileSize:    p.tileSize,
-		fetchDelay:  p.fetchDelay,
+		tileSize:    p.TileSize,
+		fetchDelay:  p.FetchDelay,
 		tileReady:   make(chan quality.Tile, 64),
 		broker:      broker,
 	}
@@ -118,15 +123,15 @@ func execBuild(p buildParams) error {
 	mux.HandleFunc("/api/geocode", srv.handleGeocode)
 	mux.HandleFunc("/api/reverse-geocode", srv.handleReverseGeocode)
 
-	addr := fmt.Sprintf("127.0.0.1:%d", p.port)
+	addr := fmt.Sprintf("127.0.0.1:%d", p.Port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("cannot listen on port %d: %w", p.port, err)
+		return fmt.Errorf("cannot listen on port %d: %w", p.Port, err)
 	}
 
 	fmt.Fprintf(os.Stderr, "Map centered on %s (%.5f, %.5f)\n", center.DisplayName, center.Lat, center.Lon)
-	fmt.Fprintf(os.Stderr, "Listening on http://127.0.0.1:%d\n", p.port)
-	if h := probeRouting(p.valhallaURL, center); !h.OK {
+	fmt.Fprintf(os.Stderr, "Listening on http://127.0.0.1:%d\n", p.Port)
+	if h := probeRouting(p.ValhallaURL, center); !h.OK {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", h.Message)
 	}
 	return http.Serve(ln, diag.LoggingMiddleware(mux))
@@ -1143,30 +1148,4 @@ func (s *buildServer) handleReverseGeocode(w http.ResponseWriter, r *http.Reques
 	json.NewEncoder(w).Encode(struct {
 		DisplayName string `json:"display_name"`
 	}{DisplayName: result.DisplayName})
-}
-
-func newBuildCmd() *cobra.Command {
-	var p buildParams
-
-	cmd := &cobra.Command{
-		Use:           "build",
-		Short:         "Interactively build a route on a map with live scoring",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return execBuild(p)
-		},
-	}
-	f := cmd.Flags()
-	f.StringVar(&p.address, "address", "", "Center address for initial map view (required)")
-	f.IntVar(&p.port, "port", 8080, "Port for the local web server")
-	f.StringVar(&p.overpassURL, "overpass-url", quality.OverpassBaseURL, "Overpass API endpoint URL")
-	f.StringVar(&p.cacheDir, "cache-dir", "", "Overpass tile cache directory (default: ~/.twisty/cache/overpass/)")
-	f.Float64Var(&p.tileSize, "tile-size", 0.1, "Tile size in degrees")
-	f.StringVar(&p.fetchDelay, "fetch-delay", "", "Delay between tile fetches (e.g. 500ms, 2s); default 1s")
-	f.BoolVar(&p.verbose, "v", false, "Enable verbose logging to stderr")
-	f.StringVar(&p.valhallaURL, "valhalla-url", route.ValhallaBaseURL, "Valhalla routing API URL")
-	f.StringVar(&p.pprofAddr, "pprof-addr", diag.DefaultPprofAddr, `Loopback address for the pprof server; "off" disables it`)
-	f.StringVar(&p.diagDir, "diag-dir", "", "Directory for automatic high-CPU captures (default: ~/.twisty/diag/)")
-	return cmd
 }
