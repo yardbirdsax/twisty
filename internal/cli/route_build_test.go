@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/yardbirdsax/twisty/internal/diag"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yardbirdsax/twisty/geocode"
+	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 )
