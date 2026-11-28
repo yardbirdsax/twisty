@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -144,7 +145,14 @@ func productionUpdateDepsAt(loc UpdateLocations) UpdateDeps {
 type geofabrikUpstream struct {
 	client  *http.Client
 	baseURL string
+	// headTimeout bounds each HEAD request (zero means defaultHeadTimeout).
+	// Downloads are not subject to it.
+	headTimeout time.Duration
 }
+
+// defaultHeadTimeout bounds one upstream HEAD check so a slow or failing
+// Geofabrik is reported in seconds rather than minutes.
+const defaultHeadTimeout = 10 * time.Second
 
 func (g geofabrikUpstream) url(region string) string {
 	base := g.baseURL
@@ -170,12 +178,21 @@ func (g geofabrikUpstream) Download(ctx context.Context, region, destPath string
 
 func (g geofabrikUpstream) Head(ctx context.Context, region string) (UpstreamInfo, error) {
 	url := g.url(region)
+	timeout := g.headTimeout
+	if timeout == 0 {
+		timeout = defaultHeadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 	if err != nil {
 		return UpstreamInfo{}, err
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return UpstreamInfo{}, fmt.Errorf("HEAD %s: timed out after %s", url, timeout)
+		}
 		return UpstreamInfo{}, fmt.Errorf("HEAD %s: %w", url, err)
 	}
 	defer resp.Body.Close()
