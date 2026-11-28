@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,6 +30,36 @@ type UpstreamClient interface {
 	// does not write the upstream stamp; the updater does that once the
 	// refresh has succeeded.
 	Download(ctx context.Context, region, destPath string, fp FileDownloadProgress) (UpstreamInfo, error)
+}
+
+// headCache memoizes Head results (successes and failures) for one run, so a
+// region shared by several services is checked upstream once.
+type headCache struct {
+	UpstreamClient
+	mu      sync.Mutex
+	entries map[string]*headEntry
+}
+
+type headEntry struct {
+	once sync.Once
+	info UpstreamInfo
+	err  error
+}
+
+func newHeadCache(u UpstreamClient) *headCache {
+	return &headCache{UpstreamClient: u, entries: map[string]*headEntry{}}
+}
+
+func (c *headCache) Head(ctx context.Context, region string) (UpstreamInfo, error) {
+	c.mu.Lock()
+	e, ok := c.entries[region]
+	if !ok {
+		e = &headEntry{}
+		c.entries[region] = e
+	}
+	c.mu.Unlock()
+	e.once.Do(func() { e.info, e.err = c.UpstreamClient.Head(ctx, region) })
+	return e.info, e.err
 }
 
 // DataRoot locates twisty's on-disk state. Tests point it at a temp directory.
@@ -264,6 +295,9 @@ func Update(ctx context.Context, deps UpdateDeps, opts UpdateOptions) (UpdateRep
 		}
 		defer release()
 	}
+
+	// A region loaded in both services is checked upstream once per run.
+	deps.Upstream = newHeadCache(deps.Upstream)
 
 	var rep UpdateReport
 	for _, svc := range services {
