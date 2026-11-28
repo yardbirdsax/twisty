@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log"
 	"net/http"
@@ -159,7 +160,7 @@ func convertRegionsWithProfile(allRegions []string, dataDir, pbfDir, cpuprofile 
 			fmt.Fprintf(stderr, "CPU profile written to %s\n", cpuprofile)
 		}()
 	}
-	return convertRegionsIncremental(allRegions, dataDir, pbfDir, newConvertProgress(os.Stderr), stderr)
+	return convertRegionsIncremental(allRegions, dataDir, pbfDir, progress.NewConvertProgress(os.Stderr), stderr)
 }
 
 func runOverpassStart(regions string, port int, dataDir string, cpuprofile string, stderr io.Writer) error {
@@ -228,7 +229,7 @@ func runOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 	}
 
 	// Collect URLs and dest paths for missing PBF files, then download in parallel.
-	downloadProgress := newDownloadProgress(os.Stderr)
+	downloadProgress := progress.NewDownloadProgress(os.Stderr)
 	var missingURLs, missingPaths []string
 	for _, region := range allRegions {
 		filename := pbfFilename(region)

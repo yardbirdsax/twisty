@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"net/http"
 	"os"
@@ -131,7 +132,7 @@ func dataRootFor(loc UpdateLocations) DataRoot {
 func productionUpdateDepsAt(loc UpdateLocations) UpdateDeps {
 	return UpdateDeps{
 		Upstream:         geofabrikUpstream{client: http.DefaultClient},
-		Progress:         newDownloadProgress(os.Stderr),
+		Progress:         progress.NewDownloadProgress(os.Stderr),
 		Runtime:          dockerRuntime{},
 		Root:             dataRootFor(loc),
 		Clock:            time.Now,
@@ -162,7 +163,7 @@ func (g geofabrikUpstream) url(region string) string {
 	return geofabrikPBFURL(base, region)
 }
 
-func (g geofabrikUpstream) Download(ctx context.Context, region, destPath string, fp FileDownloadProgress) (UpstreamInfo, error) {
+func (g geofabrikUpstream) Download(ctx context.Context, region, destPath string, fp progress.FileDownloadProgress) (UpstreamInfo, error) {
 	h, date, err := withPreviousDayFallback(g.url(region), func(u string) (http.Header, error) {
 		return fetchToFile(ctx, g.client, u, destPath, fp)
 	})

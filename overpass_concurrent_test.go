@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"bytes"
 	"fmt"
 	"io"
@@ -179,73 +180,17 @@ func TestConvertRegionsIncremental_GivesEachConvertingRegionItsOwnProgress(t *te
 	dataDir, pbfDir := setupConcurrentFixture(t, regions)
 
 	var buf bytes.Buffer
-	bar := &termConvertBar{w: &buf}
+	bar := progress.NewTermConvertBar(&buf)
 	if err := convertRegionsIncremental(regions, dataDir, pbfDir, bar, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	bar.mu.Lock()
-	defer bar.mu.Unlock()
-	if len(bar.regions) != 0 {
-		t.Errorf("%d regions still shown as active after the stage", len(bar.regions))
+	if n := bar.ActiveRegions(); n != 0 {
+		t.Errorf("%d regions still shown as active after the stage", n)
 	}
 }
 
-func TestTermConvertBar_ShowsSeveralRegionsAtOnce(t *testing.T) {
-	var buf bytes.Buffer
-	bar := &termConvertBar{w: &buf}
-	a := bar.StartRegion("europe/a", 1000)
-	b := bar.StartRegion("europe/b", 2000)
-	c := bar.StartRegion("europe/c", 1000)
-	buf.Reset()
-
-	a.BytesRead(0, 500)
-	bar.mu.Lock()
-	bar.lastRender = time.Time{}
-	bar.mu.Unlock()
-	b.BytesRead(0, 500)
-	bar.mu.Lock()
-	bar.lastRender = time.Time{}
-	bar.mu.Unlock()
-	c.BytesRead(0, 100)
-
-	out := buf.String()
-	last := out[strings.LastIndex(out, "\r"):]
-	for _, name := range []string{"europe/a", "europe/b", "europe/c"} {
-		if !strings.Contains(last, name) {
-			t.Errorf("latest render %q does not show %s", last, name)
-		}
-	}
-	if !strings.Contains(last, "3 regions") {
-		t.Errorf("latest render %q should say how many regions are converting", last)
-	}
-
-	a.Done()
-	bar.mu.Lock()
-	n := len(bar.regions)
-	bar.mu.Unlock()
-	if n != 2 {
-		t.Errorf("active regions after one finished = %d, want 2", n)
-	}
-}
-
-func TestLogConvertProgress_StartRegionIsConcurrencySafe(t *testing.T) {
-	var buf bytes.Buffer
-	p := &logConvertProgress{w: &buf}
-	var wg sync.WaitGroup
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			h := p.StartRegion("r", 10)
-			h.ObjectsWritten(1000)
-			h.Done()
-		}()
-	}
-	wg.Wait()
-}
-
-var _ regionConvertProgress = &termConvertBar{}
-var _ regionConvertProgress = &logConvertProgress{}
+var _ regionConvertProgress = progress.NewTermConvertBar(nil)
+var _ regionConvertProgress = progress.NewLogConvertProgress(nil)
 
 func TestConvertRegionsIncremental_FailedRegionIsRemovedFromProgress(t *testing.T) {
 	regions := concurrentRegions(3)
@@ -254,13 +199,11 @@ func TestConvertRegionsIncremental_FailedRegionIsRemovedFromProgress(t *testing.
 		t.Fatal(err)
 	}
 
-	bar := &termConvertBar{w: io.Discard}
+	bar := progress.NewTermConvertBar(io.Discard)
 	if err := convertRegionsIncremental(regions, dataDir, pbfDir, bar, io.Discard); err == nil {
 		t.Fatal("expected an error")
 	}
-	bar.mu.Lock()
-	defer bar.mu.Unlock()
-	if len(bar.regions) != 0 {
-		t.Errorf("%d regions still shown after the stage failed", len(bar.regions))
+	if n := bar.ActiveRegions(); n != 0 {
+		t.Errorf("%d regions still shown after the stage failed", n)
 	}
 }

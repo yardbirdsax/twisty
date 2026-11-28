@@ -1,13 +1,14 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
 )
 
-// startCall is one DownloadProgress.StartFile call.
+// startCall is one progress.DownloadProgress.StartFile call.
 type startCall struct {
 	name       string
 	index      int
@@ -15,7 +16,7 @@ type startCall struct {
 	totalBytes int64
 }
 
-// recordingProgress is a DownloadProgress that records what an update tells it.
+// recordingProgress is a progress.DownloadProgress that records what an update tells it.
 type recordingProgress struct {
 	mu        sync.Mutex
 	starts    []startCall
@@ -23,7 +24,7 @@ type recordingProgress struct {
 	done      int
 }
 
-func (p *recordingProgress) StartFile(name string, index, total int, totalBytes int64) FileDownloadProgress {
+func (p *recordingProgress) StartFile(name string, index, total int, totalBytes int64) progress.FileDownloadProgress {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.starts = append(p.starts, startCall{name, index, total, totalBytes})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"bytes"
 	"context"
 	"fmt"
@@ -85,7 +86,7 @@ func (rs *rangeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// byteCounter is a FileDownloadProgress that totals the bytes reported to it.
+// byteCounter is a progress.FileDownloadProgress that totals the bytes reported to it.
 type byteCounter struct {
 	n        int64
 	complete int
@@ -103,7 +104,7 @@ func patternBytes(n int, s byte) []byte {
 	return b
 }
 
-func fetch(t *testing.T, srv *httptest.Server, dest string, fp FileDownloadProgress) error {
+func fetch(t *testing.T, srv *httptest.Server, dest string, fp progress.FileDownloadProgress) error {
 	t.Helper()
 	_, err := fetchToFile(context.Background(), srv.Client(), srv.URL+"/x.osm.pbf", dest, fp)
 	return err

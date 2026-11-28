@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"errors"
 	"net/http"
@@ -22,7 +23,7 @@ func TestDownloadPBF_RecordsUpstreamStamp(t *testing.T) {
 	dir := t.TempDir()
 	region := "north-america/us/ohio"
 	dest := filepath.Join(dir, pbfFilename(region))
-	if err := downloadPBF(srv.URL+"/x.osm.pbf", dest, NoopFileDownloadProgress{}); err != nil {
+	if err := downloadPBF(srv.URL+"/x.osm.pbf", dest, progress.NoopFileDownloadProgress{}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok := readUpstreamStamp(dir, region)
@@ -40,7 +41,7 @@ func TestDownloadPBF_NoLastModified_WritesNoStamp(t *testing.T) {
 	dir := t.TempDir()
 	region := "europe/malta"
 	dest := filepath.Join(dir, pbfFilename(region))
-	if err := downloadPBF(srv.URL+"/x.osm.pbf", dest, NoopFileDownloadProgress{}); err != nil {
+	if err := downloadPBF(srv.URL+"/x.osm.pbf", dest, progress.NoopFileDownloadProgress{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := readUpstreamStamp(dir, region); ok {
@@ -58,7 +59,7 @@ func TestDownloadPBF_FailedDownload_LeavesOldStamp(t *testing.T) {
 	region := "europe/malta"
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	writeDownloadStamp(t, dir, region, old)
-	if err := downloadPBF(srv.URL+"/x", filepath.Join(dir, pbfFilename(region)), NoopFileDownloadProgress{}); err == nil {
+	if err := downloadPBF(srv.URL+"/x", filepath.Join(dir, pbfFilename(region)), progress.NoopFileDownloadProgress{}); err == nil {
 		t.Fatal("expected error")
 	}
 	if got, ok := readUpstreamStamp(dir, region); !ok || !got.Equal(old) {
@@ -117,7 +118,7 @@ func TestBackfillUpstreamStamps_SeedsFromMtime_NoOverwrite(t *testing.T) {
 
 type fixedUpstream map[string]time.Time
 
-func (f fixedUpstream) Download(context.Context, string, string, FileDownloadProgress) (UpstreamInfo, error) {
+func (f fixedUpstream) Download(context.Context, string, string, progress.FileDownloadProgress) (UpstreamInfo, error) {
 	return UpstreamInfo{}, errors.New("fixedUpstream: no downloads")
 }
 

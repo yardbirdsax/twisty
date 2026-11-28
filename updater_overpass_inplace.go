@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"os"
 	"path/filepath"
 	"time"
@@ -75,7 +76,7 @@ func (u *updateRun) convertOverpass(ctx context.Context, regions []string) error
 		return u.deps.ConvertOverpass(ctx, regions)
 	}
 	root := u.deps.Root
-	return convertRegionsIncremental(regions, root.OverpassDir, root.PBFDir, newConvertProgress(os.Stderr), os.Stderr)
+	return convertRegionsIncremental(regions, root.OverpassDir, root.PBFDir, progress.NewConvertProgress(os.Stderr), os.Stderr)
 }
 
 // convertRegion converts one downloaded region into its cache ahead of the

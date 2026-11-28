@@ -1,4 +1,4 @@
-package main
+package progress
 
 import (
 	"bytes"
@@ -169,7 +169,7 @@ func TestNewDownloadProgress_NonTerminal(t *testing.T) {
 	}
 	defer f.Close()
 
-	p := newDownloadProgress(f)
+	p := NewDownloadProgress(f)
 	if _, ok := p.(*logDownloadProgress); !ok {
 		t.Errorf("expected *logDownloadProgress for non-terminal, got %T", p)
 	}
@@ -231,5 +231,27 @@ func TestParallelProgressRenderingIsUnchanged(t *testing.T) {
 	p.StartFile("a", 0, 3, -1)
 	if got, want := log.String(), "Downloading a\n"; got != want {
 		t.Errorf("log start line = %q, want %q", got, want)
+	}
+}
+
+// A finished file stays on screen as a line of its own, so a later failure
+// cannot leave a bar that looks like more got done than did.
+func TestSequentialTermBar_FileCompleteLeavesALineOfItsOwn(t *testing.T) {
+	var buf bytes.Buffer
+	bar := &termDownloadBar{w: &buf, sequential: true}
+	fp := bar.StartFile("/pbf/vermont-latest.osm.pbf", 1, 3, 10*1024*1024)
+	fp.BytesDownloaded(10 * 1024 * 1024)
+	buf.Reset()
+
+	fp.FileComplete()
+
+	out := buf.String()
+	if !strings.HasSuffix(out, "\n") {
+		t.Errorf("completed file did not end its line: %q", out)
+	}
+	for _, want := range []string{"vermont-latest.osm.pbf", "10.0 MB", "2/3"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected %q in %q", want, out)
+		}
 	}
 }

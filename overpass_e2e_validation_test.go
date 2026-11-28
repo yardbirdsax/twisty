@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"compress/bzip2"
 	"flag"
 	"fmt"
@@ -46,7 +47,7 @@ func TestE2E_DownloadPBFs(t *testing.T) {
 		t.Fatalf("creating pbf dir: %v", err)
 	}
 
-	progress := newDownloadProgress(os.Stderr)
+	progress := progress.NewDownloadProgress(os.Stderr)
 	for i, region := range e2eRegions5 {
 		filename := pbfFilename(region)
 		destPath := filepath.Join(pbfDir, filename)

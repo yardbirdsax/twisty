@@ -27,6 +27,7 @@ package main
 // not available locally; the image is never pulled.
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"fmt"
 	"io"
@@ -51,7 +52,7 @@ func (u tinyPBFUpstream) Head(context.Context, string) (UpstreamInfo, error) {
 	return UpstreamInfo{LastModified: u.lastModified}, nil
 }
 
-func (u tinyPBFUpstream) Download(_ context.Context, _, destPath string, _ FileDownloadProgress) (UpstreamInfo, error) {
+func (u tinyPBFUpstream) Download(_ context.Context, _, destPath string, _ progress.FileDownloadProgress) (UpstreamInfo, error) {
 	if err := os.WriteFile(destPath, osmconv.BuildMinimalPBFBytes(), 0o644); err != nil {
 		return UpstreamInfo{}, err
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ type UpstreamClient interface {
 	// partial download beside destPath so the next attempt can resume it. It
 	// does not write the upstream stamp; the updater does that once the
 	// refresh has succeeded.
-	Download(ctx context.Context, region, destPath string, fp FileDownloadProgress) (UpstreamInfo, error)
+	Download(ctx context.Context, region, destPath string, fp progress.FileDownloadProgress) (UpstreamInfo, error)
 }
 
 // headCache memoizes Head results (successes and failures) for one run, so a
@@ -118,7 +119,7 @@ func (r DataRoot) derivedCaches() []namedDir {
 type UpdateDeps struct {
 	Upstream UpstreamClient
 	// Progress reports region downloads (nil = silent).
-	Progress  DownloadProgress
+	Progress  progress.DownloadProgress
 	Runtime   ContainerRuntime
 	Root      DataRoot
 	Clock     func() time.Time

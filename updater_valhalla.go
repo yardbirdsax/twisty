@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"os"
 	"path/filepath"
 	"sync"
@@ -71,9 +72,9 @@ func planFetches(services []ServiceReport) []plannedFetch {
 }
 
 // startDownload opens progress for region's download and returns its handle.
-func (u *updateRun) startDownload(region, dest string) FileDownloadProgress {
+func (u *updateRun) startDownload(region, dest string) progress.FileDownloadProgress {
 	if u.deps.Progress == nil {
-		return NoopFileDownloadProgress{}
+		return progress.NoopFileDownloadProgress{}
 	}
 	u.downloads = true
 	for i, p := range u.plan {
@@ -141,7 +142,7 @@ func (u *updateRun) fetchRegions(ctx context.Context, svc Service, regions []Reg
 	// registration touch run state, which the downloads then leave alone.
 	type fetch struct {
 		region, dest string
-		fp           FileDownloadProgress
+		fp           progress.FileDownloadProgress
 	}
 	var (
 		todo  []fetch
@@ -210,7 +211,7 @@ func (u *updateRun) fetchRegions(ctx context.Context, svc Service, regions []Reg
 
 // downloadRegion fetches one region to dest and records its fetched version.
 // mu guards u.fetched, which other downloads write at the same time.
-func (u *updateRun) downloadRegion(ctx context.Context, region, dest string, fp FileDownloadProgress, mu *sync.Mutex) error {
+func (u *updateRun) downloadRegion(ctx context.Context, region, dest string, fp progress.FileDownloadProgress, mu *sync.Mutex) error {
 	info, err := u.deps.Upstream.Download(ctx, region, dest, fp)
 	if err != nil {
 		return fmt.Errorf("%s: %w", region, err)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -13,12 +14,12 @@ import (
 	"time"
 )
 
-// recordingDownloadProgress records calls to each DownloadProgress method in order.
+// recordingDownloadProgress records calls to each progress.DownloadProgress method in order.
 type recordingDownloadProgress struct {
 	calls []string
 }
 
-func (r *recordingDownloadProgress) StartFile(name string, fileIndex int, totalFiles int, totalBytes int64) FileDownloadProgress {
+func (r *recordingDownloadProgress) StartFile(name string, fileIndex int, totalFiles int, totalBytes int64) progress.FileDownloadProgress {
 	r.calls = append(r.calls, "StartFile")
 	return r
 }
@@ -77,7 +78,7 @@ func TestDownloadPBF_ReturnsError_WhenServerReturnsNonOK(t *testing.T) {
 
 	dir := t.TempDir()
 	destPath := filepath.Join(dir, "test.osm.pbf")
-	fp := NoopDownloadProgress{}.StartFile(destPath, 0, 1, -1)
+	fp := progress.NoopDownloadProgress{}.StartFile(destPath, 0, 1, -1)
 
 	err := downloadPBF(srv.URL+"/test.osm.pbf", destPath, fp)
 	if err == nil {
@@ -88,7 +89,7 @@ func TestDownloadPBF_ReturnsError_WhenServerReturnsNonOK(t *testing.T) {
 func TestDownloadPBF_ReturnsError_WhenURLUnreachable(t *testing.T) {
 	dir := t.TempDir()
 	destPath := filepath.Join(dir, "test.osm.pbf")
-	fp := NoopDownloadProgress{}.StartFile(destPath, 0, 1, -1)
+	fp := progress.NoopDownloadProgress{}.StartFile(destPath, 0, 1, -1)
 
 	err := downloadPBF("http://127.0.0.1:1/test.osm.pbf", destPath, fp)
 	if err == nil {
@@ -333,7 +334,7 @@ func TestDownloadPBFsParallel_DownloadsInParallel(t *testing.T) {
 		filepath.Join(dir, "b.osm.pbf"),
 	}
 
-	err := downloadPBFsParallel(urls, destPaths, NoopDownloadProgress{})
+	err := downloadPBFsParallel(urls, destPaths, progress.NoopDownloadProgress{})
 
 	if err != nil {
 		t.Fatalf("downloadPBFsParallel returned error: %v", err)
@@ -353,7 +354,7 @@ func TestDownloadPBFsParallel_ReturnsError_OnFailure(t *testing.T) {
 	err := downloadPBFsParallel(
 		[]string{srv.URL + "/a.osm.pbf"},
 		[]string{filepath.Join(dir, "a.osm.pbf")},
-		NoopDownloadProgress{},
+		progress.NoopDownloadProgress{},
 	)
 	if err == nil {
 		t.Fatal("expected error for non-200 response, got nil")

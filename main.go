@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log/slog"
 	"math"
@@ -10,15 +11,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/geo"
 	"github.com/yardbirdsax/twisty/geocode"
 	"github.com/yardbirdsax/twisty/gpx"
-	"github.com/yardbirdsax/twisty/osmconv"
 	"github.com/yardbirdsax/twisty/quality"
 	"github.com/yardbirdsax/twisty/route"
 	"github.com/yardbirdsax/twisty/waypoint"
@@ -172,8 +170,8 @@ func execScore(p execScoreParams) error {
 
 	// Fetch any missing tiles before scoring.
 	var fetchProgress quality.ProgressReporter = quality.NoopProgressReporter{}
-	if !p.verbose && isTerminal(os.Stderr) {
-		fetchProgress = &termProgressBar{w: os.Stderr, label: "Fetching tiles:"}
+	if !p.verbose && progress.IsTerminal(os.Stderr) {
+		fetchProgress = progress.NewTileBar(os.Stderr, "Fetching tiles:")
 	}
 	fetchCfg := quality.TileFetchConfig{
 		Endpoint: p.overpassURL,
@@ -201,8 +199,8 @@ func execScore(p execScoreParams) error {
 
 	// Phase A + B: concurrent tile scoring, name-group aggregation, and penalties.
 	var scoreProgress quality.ProgressReporter = quality.NoopProgressReporter{}
-	if !p.verbose && isTerminal(os.Stderr) {
-		scoreProgress = &termProgressBar{w: os.Stderr, label: "Scoring tiles:"}
+	if !p.verbose && progress.IsTerminal(os.Stderr) {
+		scoreProgress = progress.NewTileBar(os.Stderr, "Scoring tiles:")
 	}
 	collections, stats, err := scoreAndAggregateTiles(
 		context.Background(),
@@ -449,9 +447,9 @@ func execFetch(p execFetchParams) error {
 	done("result", centerResult.DisplayName)
 
 	// Run tiled fetch
-	var progress quality.ProgressReporter = quality.NoopProgressReporter{}
-	if !p.verbose && isTerminal(os.Stderr) {
-		progress = &termProgressBar{w: os.Stderr, label: "Fetching tiles:"}
+	var tileProgress quality.ProgressReporter = quality.NoopProgressReporter{}
+	if !p.verbose && progress.IsTerminal(os.Stderr) {
+		tileProgress = progress.NewTileBar(os.Stderr, "Fetching tiles:")
 	}
 
 	cfg := quality.TileFetchConfig{
@@ -460,7 +458,7 @@ func execFetch(p execFetchParams) error {
 		Cache:    cache,
 		NoCache:  p.noCache,
 		Logger:   logger,
-		Progress: progress,
+		Progress: tileProgress,
 	}
 	if p.fetchDelay != "" {
 		d, err := time.ParseDuration(p.fetchDelay)
@@ -764,8 +762,8 @@ func execRandom(p execRandomParams) error {
 
 	// Fetch tiles for the initial radius, then score and aggregate.
 	var fetchProgress quality.ProgressReporter = quality.NoopProgressReporter{}
-	if !p.verbose && isTerminal(os.Stderr) {
-		fetchProgress = &termProgressBar{w: os.Stderr, label: "Fetching tiles:"}
+	if !p.verbose && progress.IsTerminal(os.Stderr) {
+		fetchProgress = progress.NewTileBar(os.Stderr, "Fetching tiles:")
 	}
 	cfg := quality.TileFetchConfig{
 		Endpoint: p.overpassURL,
@@ -781,8 +779,8 @@ func execRandom(p execRandomParams) error {
 	}
 	tiles := quality.ComputeTiles(startCoord.Lat, startCoord.Lon, radiusKm, p.tileSize)
 	var scoreProgress quality.ProgressReporter = quality.NoopProgressReporter{}
-	if !p.verbose && isTerminal(os.Stderr) {
-		scoreProgress = &termProgressBar{w: os.Stderr, label: "Scoring tiles:"}
+	if !p.verbose && progress.IsTerminal(os.Stderr) {
+		scoreProgress = progress.NewTileBar(os.Stderr, "Scoring tiles:")
 	}
 	collections, _, err := scoreAndAggregateTiles(ctx, tiles, tileCache, scoreCache, p.noCache, logger, scoreProgress)
 	if err != nil {
@@ -866,8 +864,8 @@ func execRandom(p execRandomParams) error {
 
 			if len(outerTiles) > 0 {
 				var expandFetchProgress quality.ProgressReporter = quality.NoopProgressReporter{}
-				if !p.verbose && isTerminal(os.Stderr) {
-					expandFetchProgress = &termProgressBar{w: os.Stderr, label: "Expanding fetch:"}
+				if !p.verbose && progress.IsTerminal(os.Stderr) {
+					expandFetchProgress = progress.NewTileBar(os.Stderr, "Expanding fetch:")
 				}
 				outerCfg := quality.TileFetchConfig{
 					Endpoint: p.overpassURL,
@@ -881,8 +879,8 @@ func execRandom(p execRandomParams) error {
 					return fmt.Errorf("expand fetch: %w", err)
 				}
 				var expandScoreProgress quality.ProgressReporter = quality.NoopProgressReporter{}
-				if !p.verbose && isTerminal(os.Stderr) {
-					expandScoreProgress = &termProgressBar{w: os.Stderr, label: "Expanding score:"}
+				if !p.verbose && progress.IsTerminal(os.Stderr) {
+					expandScoreProgress = progress.NewTileBar(os.Stderr, "Expanding score:")
 				}
 				outerCollections, _, err := scoreAndAggregateTiles(ctx, outerTiles, tileCache, scoreCache, p.noCache, logger, expandScoreProgress)
 				if err != nil {
@@ -1015,540 +1013,6 @@ func newRandomCmd() *cobra.Command {
 }
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
-
-// termProgressBar renders a progress bar to w using carriage-return overwriting.
-// It implements quality.ProgressReporter.
-//
-// All exported methods are safe for concurrent use; an internal mutex serializes
-// state updates and rendering. This is required because termProgressBar may be
-// passed into processTilesConcurrently, which calls Tick from its collector
-// goroutine while SetTotal and Done are called from the calling goroutine.
-type termProgressBar struct {
-	mu                 sync.Mutex
-	w                  io.Writer
-	label              string
-	total              int
-	current            int
-	cached             int
-	fetched            int
-	retries            int
-	lastFetchDuration  time.Duration
-	totalFetchDuration time.Duration
-	fetchCount         int
-}
-
-func (b *termProgressBar) SetTotal(n int) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.total = n
-	b.render()
-}
-
-func (b *termProgressBar) Tick(cached bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.current++
-	if cached {
-		b.cached++
-	} else {
-		b.fetched++
-	}
-	b.render()
-}
-
-func (b *termProgressBar) Done() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.render()
-	fmt.Fprintln(b.w)
-}
-
-func (b *termProgressBar) Retry() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.retries++
-	b.render()
-}
-
-func (b *termProgressBar) FetchDuration(d time.Duration) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.lastFetchDuration = d
-	b.totalFetchDuration += d
-	b.fetchCount++
-}
-
-func (b *termProgressBar) render() {
-	const width = 30
-	filled := 0
-	if b.total > 0 {
-		filled = width * b.current / b.total
-	}
-	var bar string
-	if filled == 0 {
-		bar = strings.Repeat(" ", width)
-	} else {
-		bar = strings.Repeat("=", filled-1) + ">" + strings.Repeat(" ", width-filled)
-	}
-	fmt.Fprintf(b.w, "\r%s [%s] %d/%d (%s)",
-		b.label, bar, b.current, b.total, b.statsString())
-}
-
-func (b *termProgressBar) statsString() string {
-	parts := []string{
-		fmt.Sprintf("%d cached", b.cached),
-		fmt.Sprintf("%d fetched", b.fetched),
-	}
-	if b.retries > 0 {
-		noun := "retries"
-		if b.retries == 1 {
-			noun = "retry"
-		}
-		parts = append(parts, fmt.Sprintf("%d %s", b.retries, noun))
-	}
-	if b.fetchCount > 0 {
-		avg := time.Duration(int64(b.totalFetchDuration) / int64(b.fetchCount))
-		parts = append(parts, fmt.Sprintf("last: %.1fs", b.lastFetchDuration.Seconds()))
-		parts = append(parts, fmt.Sprintf("avg: %.1fs", avg.Seconds()))
-	}
-	return strings.Join(parts, ", ")
-}
-
-// termConvertBar is an in-place terminal progress bar for PBF-to-BZ2 conversion.
-// It implements osmconv.ConvertProgress.
-type termConvertBar struct {
-	mu          sync.Mutex
-	w           io.Writer
-	fileNames   []string
-	fileSizes   []int64
-	bytesRead   []int64
-	totalSize   int64
-	totalRead   int64
-	objectCount int
-	startTime   time.Time
-	lastRender  time.Time
-	currentFile int
-
-	// regions are the per-region conversions in flight, in start order. While
-	// any exist the bar shows them instead of the file-list view.
-	regions []*termRegionBar
-}
-
-// termRegionBar is the handle for one region converting alongside others.
-type termRegionBar struct {
-	parent *termConvertBar
-	name   string
-	size   int64
-	read   int64
-}
-
-func (r *termRegionBar) SetFiles([]string, []int64) {}
-
-func (r *termRegionBar) BytesRead(_ int, n int64) {
-	b := r.parent
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	r.read += n
-	if time.Since(b.lastRender) >= 100*time.Millisecond {
-		b.render()
-	}
-}
-
-func (r *termRegionBar) ObjectsWritten(n int) {
-	r.parent.mu.Lock()
-	defer r.parent.mu.Unlock()
-	r.parent.objectCount += n
-}
-
-// Done drops the region from the display. The overall summary is not printed:
-// other regions are still converting.
-func (r *termRegionBar) Done() {
-	b := r.parent
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for i, x := range b.regions {
-		if x == r {
-			b.regions = append(b.regions[:i], b.regions[i+1:]...)
-			break
-		}
-	}
-}
-
-// StartRegion registers a region that converts concurrently with others.
-func (b *termConvertBar) StartRegion(name string, size int64) osmconv.ConvertProgress {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.startTime.IsZero() {
-		b.startTime = time.Now()
-	}
-	r := &termRegionBar{parent: b, name: name, size: size}
-	b.regions = append(b.regions, r)
-	return r
-}
-
-// renderRegions draws one line with each converting region and its percentage.
-func (b *termConvertBar) renderRegions() {
-	parts := make([]string, len(b.regions))
-	for i, r := range b.regions {
-		pct := 0
-		if r.size > 0 {
-			pct = int(min(r.read*100/r.size, 100))
-		}
-		parts[i] = fmt.Sprintf("%s %d%%", r.name, pct)
-	}
-	fmt.Fprintf(b.w, "\rConverting %d %s: %s | %s objects | %s",
-		len(b.regions), plural(len(b.regions), "region", "regions"), strings.Join(parts, ", "),
-		formatInt(b.objectCount), formatElapsed(time.Since(b.startTime)))
-	b.lastRender = time.Now()
-}
-
-func (b *termConvertBar) SetFiles(names []string, sizes []int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.fileNames = names
-	b.fileSizes = sizes
-	b.bytesRead = make([]int64, len(sizes))
-	b.totalSize = 0
-	for _, s := range sizes {
-		b.totalSize += s
-	}
-	b.startTime = time.Now()
-}
-
-func (b *termConvertBar) BytesRead(fileIndex int, n int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if fileIndex >= 0 && fileIndex < len(b.bytesRead) {
-		b.bytesRead[fileIndex] += n
-		b.currentFile = fileIndex
-		b.totalRead += n
-	}
-	if time.Since(b.lastRender) >= 100*time.Millisecond {
-		b.render()
-	}
-}
-
-func (b *termConvertBar) ObjectsWritten(n int) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.objectCount += n
-}
-
-func (b *termConvertBar) Done() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	elapsed := time.Since(b.startTime)
-	fmt.Fprintf(b.w, "\rConversion complete: %s objects written, %s\n",
-		formatInt(b.objectCount), formatElapsed(elapsed))
-}
-
-func (b *termConvertBar) render() {
-	if len(b.regions) > 0 {
-		b.renderRegions()
-		return
-	}
-	const width = 30
-	var pct int
-	if b.totalSize > 0 {
-		pct = int(b.totalRead * 100 / b.totalSize)
-		if pct > 100 {
-			pct = 100
-		}
-	}
-	filled := width * pct / 100
-	var bar string
-	if filled == 0 {
-		bar = strings.Repeat(" ", width)
-	} else {
-		bar = strings.Repeat("=", filled-1) + ">" + strings.Repeat(" ", width-filled)
-	}
-
-	label := ""
-	total := len(b.fileNames)
-	if total > 0 && b.currentFile < total {
-		label = fmt.Sprintf("%s (%d/%d)", b.fileNames[b.currentFile], b.currentFile+1, total)
-	}
-
-	elapsed := time.Since(b.startTime)
-	fmt.Fprintf(b.w, "\rConverting %s: [%s] %d%% | %s objects | %s",
-		label, bar, pct, formatInt(b.objectCount), formatElapsed(elapsed))
-	b.lastRender = time.Now()
-}
-
-// logConvertProgress is a fallback ConvertProgress for non-terminal stderr that
-// prints a line every 100,000 objects.
-type logConvertProgress struct {
-	mu          sync.Mutex
-	w           io.Writer
-	objectCount int
-	lastReport  int
-}
-
-// StartRegion returns a handle whose objects count toward the shared total;
-// regions converting at once share one line of output.
-func (p *logConvertProgress) StartRegion(string, int64) osmconv.ConvertProgress {
-	return logRegionProgress{p}
-}
-
-type logRegionProgress struct{ parent *logConvertProgress }
-
-func (logRegionProgress) SetFiles([]string, []int64) {}
-func (logRegionProgress) BytesRead(int, int64)       {}
-func (r logRegionProgress) ObjectsWritten(n int)     { r.parent.ObjectsWritten(n) }
-func (logRegionProgress) Done()                      {}
-
-func (p *logConvertProgress) SetFiles([]string, []int64) {}
-func (p *logConvertProgress) BytesRead(int, int64)       {}
-
-func (p *logConvertProgress) ObjectsWritten(n int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.objectCount += n
-	if p.objectCount-p.lastReport >= 100000 {
-		fmt.Fprintf(p.w, "  %s objects written\n", formatInt(p.objectCount))
-		p.lastReport = p.objectCount
-	}
-}
-
-func (p *logConvertProgress) Done() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	fmt.Fprintf(p.w, "  %s objects written\n", formatInt(p.objectCount))
-}
-
-// newConvertProgress returns a terminal progress bar if w is a terminal,
-// otherwise a log-line fallback.
-func newConvertProgress(w *os.File) osmconv.ConvertProgress {
-	if isTerminal(w) {
-		return &termConvertBar{w: w}
-	}
-	return &logConvertProgress{w: w}
-}
-
-// termFileBar is the per-file handle returned by termDownloadBar.StartFile.
-type termFileBar struct {
-	parent *termDownloadBar
-}
-
-func (f *termFileBar) BytesDownloaded(n int64) {
-	f.parent.mu.Lock()
-	defer f.parent.mu.Unlock()
-	f.parent.totalDownloaded += n
-	f.parent.fileDownloaded += n
-	if time.Since(f.parent.lastRender) >= 100*time.Millisecond {
-		f.parent.render()
-	}
-}
-
-func (f *termFileBar) FileComplete() {
-	f.parent.mu.Lock()
-	defer f.parent.mu.Unlock()
-	f.parent.completedFiles++
-	if f.parent.sequential {
-		// Keep the finished file on screen as its own line, so the bar that
-		// follows (or a failure) cannot make it look like more got done.
-		const mb = 1024 * 1024
-		fmt.Fprintf(f.parent.w, "\rDownloaded %s: %.1f MB | %d/%d files\n",
-			f.parent.fileName, float64(f.parent.fileDownloaded)/mb, f.parent.fileIndex+1, f.parent.totalFiles)
-		return
-	}
-	f.parent.render()
-}
-
-var _ FileDownloadProgress = &termFileBar{}
-
-// termDownloadBar is an in-place terminal progress bar for PBF file downloads.
-// It implements DownloadProgress.
-//
-// With sequential set, files are fetched one at a time (as `update` does), so
-// the bar shows the file in flight: its name, its position among the files and
-// how far through its own size it is. Otherwise files download in parallel and
-// the bar shows the combined bytes and how many files are done.
-type termDownloadBar struct {
-	mu              sync.Mutex
-	w               io.Writer
-	sequential      bool
-	totalFiles      int
-	completedFiles  int
-	totalDownloaded int64
-	startTime       time.Time
-	lastRender      time.Time
-
-	// The file in flight (sequential mode).
-	fileName       string
-	fileIndex      int
-	fileBytes      int64 // its size, -1 when unknown
-	fileDownloaded int64
-}
-
-func (b *termDownloadBar) StartFile(name string, fileIndex int, totalFiles int, totalBytes int64) FileDownloadProgress {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.totalFiles = totalFiles
-	b.fileName, b.fileIndex, b.fileBytes, b.fileDownloaded = filepath.Base(name), fileIndex, totalBytes, 0
-	if b.startTime.IsZero() {
-		b.startTime = time.Now()
-	}
-	return &termFileBar{parent: b}
-}
-
-func (b *termDownloadBar) Done() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	elapsed := time.Since(b.startTime)
-	fmt.Fprintf(b.w, "\rDownloads complete: %d files, %.1f MB, %s\n",
-		b.totalFiles, float64(b.totalDownloaded)/(1024*1024), formatElapsed(elapsed))
-}
-
-func (b *termDownloadBar) render() {
-	elapsed := time.Since(b.startTime)
-	if b.sequential {
-		const mb = 1024 * 1024
-		size := fmt.Sprintf("%.1f MB", float64(b.fileDownloaded)/mb)
-		if b.fileBytes > 0 {
-			size = fmt.Sprintf("%.1f / %.1f MB", float64(b.fileDownloaded)/mb, float64(b.fileBytes)/mb)
-		}
-		fmt.Fprintf(b.w, "\rDownloading %s: %s | %d/%d files | %s",
-			b.fileName, size, b.fileIndex+1, b.totalFiles, formatElapsed(elapsed))
-		b.lastRender = time.Now()
-		return
-	}
-	downloadedMB := float64(b.totalDownloaded) / (1024 * 1024)
-	fmt.Fprintf(b.w, "\rDownloading: %.1f MB | %d/%d files | %s",
-		downloadedMB, b.completedFiles, b.totalFiles, formatElapsed(elapsed))
-	b.lastRender = time.Now()
-}
-
-var _ DownloadProgress = &termDownloadBar{}
-
-// logFileBar is the per-file handle returned by logDownloadProgress.StartFile.
-type logFileBar struct {
-	parent     *logDownloadProgress
-	name       string
-	totalBytes int64
-	downloaded int64
-	lastReport int64
-}
-
-func (f *logFileBar) BytesDownloaded(n int64) {
-	f.parent.mu.Lock()
-	defer f.parent.mu.Unlock()
-	f.downloaded += n
-	f.parent.totalDownloaded += n
-	const tenMB = 10 * 1024 * 1024
-	if f.downloaded-f.lastReport >= tenMB {
-		f.lastReport = f.downloaded
-		downloadedMB := float64(f.downloaded) / (1024 * 1024)
-		if f.totalBytes > 0 {
-			totalMB := float64(f.totalBytes) / (1024 * 1024)
-			pct := int(f.downloaded * 100 / f.totalBytes)
-			fmt.Fprintf(f.parent.w, "  %s: downloaded %.1f MB / %.1f MB (%d%%)\n", f.name, downloadedMB, totalMB, pct)
-		} else {
-			fmt.Fprintf(f.parent.w, "  %s: downloaded %.1f MB\n", f.name, downloadedMB)
-		}
-	}
-}
-
-func (f *logFileBar) FileComplete() {
-	f.parent.mu.Lock()
-	defer f.parent.mu.Unlock()
-	downloadedMB := float64(f.downloaded) / (1024 * 1024)
-	fmt.Fprintf(f.parent.w, "  %s: done (%.1f MB)\n", f.name, downloadedMB)
-}
-
-var _ FileDownloadProgress = &logFileBar{}
-
-// logDownloadProgress is a fallback DownloadProgress for non-terminal stderr that
-// prints a line every 10 MB per file.
-//
-// With sequential set, files are fetched one at a time (as `update` does), so
-// each start line says which file of how many this is and its size.
-type logDownloadProgress struct {
-	mu              sync.Mutex
-	w               io.Writer
-	sequential      bool
-	totalDownloaded int64
-	totalFiles      int
-	startTime       time.Time
-}
-
-func (p *logDownloadProgress) StartFile(name string, fileIndex int, totalFiles int, totalBytes int64) FileDownloadProgress {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.totalFiles = totalFiles
-	if p.startTime.IsZero() {
-		p.startTime = time.Now()
-	}
-	if p.sequential {
-		size := ""
-		if totalBytes > 0 {
-			size = fmt.Sprintf(" (%.1f MB)", float64(totalBytes)/(1024*1024))
-		}
-		fmt.Fprintf(p.w, "Downloading %s [%d/%d]%s\n", name, fileIndex+1, totalFiles, size)
-	} else {
-		fmt.Fprintf(p.w, "Downloading %s\n", name)
-	}
-	return &logFileBar{parent: p, name: name, totalBytes: totalBytes}
-}
-
-func (p *logDownloadProgress) Done() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	elapsed := time.Since(p.startTime)
-	fmt.Fprintf(p.w, "Downloads complete: %d files, %.1f MB, %s\n",
-		p.totalFiles, float64(p.totalDownloaded)/(1024*1024), formatElapsed(elapsed))
-}
-
-var _ DownloadProgress = &logDownloadProgress{}
-
-// newDownloadProgress returns a terminal progress bar if w is a terminal,
-// otherwise a log-line fallback.
-func newDownloadProgress(w *os.File) DownloadProgress {
-	if isTerminal(w) {
-		return &termDownloadBar{w: w}
-	}
-	return &logDownloadProgress{w: w}
-}
-
-// formatInt formats n with comma separators (e.g. 1,234,567).
-func formatInt(n int) string {
-	s := strconv.Itoa(n)
-	if len(s) <= 3 {
-		return s
-	}
-	var b strings.Builder
-	start := len(s) % 3
-	if start == 0 {
-		start = 3
-	}
-	b.WriteString(s[:start])
-	for i := start; i < len(s); i += 3 {
-		b.WriteByte(',')
-		b.WriteString(s[i : i+3])
-	}
-	return b.String()
-}
-
-// formatElapsed formats a duration as "Xm Ys" or "Xs".
-func formatElapsed(d time.Duration) string {
-	d = d.Round(time.Second)
-	m := int(d.Minutes())
-	s := int(d.Seconds()) % 60
-	if m > 0 {
-		return fmt.Sprintf("%dm%ds", m, s)
-	}
-	return fmt.Sprintf("%ds", s)
-}
-
-// isTerminal reports whether the given file is connected to a terminal.
-func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return fi.Mode()&os.ModeCharDevice != 0
-}
-
 // parseDuration parses a duration string supporting Nd (days), Nm (months),
 // and standard Go durations (e.g., 24h).
 func parseDuration(s string) (time.Duration, error) {

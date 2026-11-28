@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"context"
 	"fmt"
 	"os"
@@ -30,7 +31,7 @@ type fakeUpstream struct {
 	onDownload func(ctx context.Context, region, destPath string) error
 }
 
-func (f *fakeUpstream) Download(ctx context.Context, region, destPath string, fp FileDownloadProgress) (UpstreamInfo, error) {
+func (f *fakeUpstream) Download(ctx context.Context, region, destPath string, fp progress.FileDownloadProgress) (UpstreamInfo, error) {
 	f.mu.Lock()
 	f.downloads = append(f.downloads, region)
 	f.mu.Unlock()
@@ -73,7 +74,7 @@ type updaterEnv struct {
 	runtime  *fakeRuntime
 	now      time.Time
 	headers  map[string]time.Time // region -> PBF header data timestamp
-	progress DownloadProgress     // download progress sink (nil = none)
+	progress progress.DownloadProgress     // download progress sink (nil = none)
 }
 
 func newUpdaterEnv(t *testing.T) *updaterEnv {

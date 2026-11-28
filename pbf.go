@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log"
 	"net/http"
@@ -54,7 +55,7 @@ func mergeRegions(existing, add []string) []string {
 // downloadPBFsParallel downloads all urls[i] to destPaths[i] concurrently.
 // All downloads start simultaneously; the first error is returned after all
 // goroutines finish.
-func downloadPBFsParallel(urls, destPaths []string, progress DownloadProgress) error {
+func downloadPBFsParallel(urls, destPaths []string, progress progress.DownloadProgress) error {
 	errs := make([]error, len(urls))
 	var wg sync.WaitGroup
 	for i := range urls {
@@ -88,9 +89,9 @@ func geofabrikPBFURL(baseURL, region string) string {
 }
 
 // downloadPBF downloads the file at url to destPath atomically via a temp file,
-// reporting progress via the provided FileDownloadProgress, and records the
+// reporting progress via the provided progress.FileDownloadProgress, and records the
 // upstream stamp beside it.
-func downloadPBF(url, destPath string, fp FileDownloadProgress) error {
+func downloadPBF(url, destPath string, fp progress.FileDownloadProgress) error {
 	h, date, err := withPreviousDayFallback(url, func(u string) (http.Header, error) {
 		return fetchToFile(context.Background(), http.DefaultClient, u, destPath, fp)
 	})
@@ -113,7 +114,7 @@ func downloadPBF(url, destPath string, fp FileDownloadProgress) error {
 // keeps the partial, and the next call for the same destPath continues from it
 // if upstream still has the version it came from (see pbf_resume.go); a server
 // that no longer has it, or that ignores range requests, gets a full download.
-func fetchToFile(ctx context.Context, client *http.Client, url, destPath string, fp FileDownloadProgress) (http.Header, error) {
+func fetchToFile(ctx context.Context, client *http.Client, url, destPath string, fp progress.FileDownloadProgress) (http.Header, error) {
 	removeOrphanedPartials(filepath.Dir(destPath), destPath)
 	offset, held := resumePoint(destPath)
 	for {
@@ -155,7 +156,7 @@ func getFrom(ctx context.Context, client *http.Client, url string, offset int64,
 // renames it into place. offset is how many bytes of version held were already
 // on disk. retry is true when the response shows the partial cannot be
 // continued and the download should start over.
-func receive(resp *http.Response, destPath string, offset int64, held version, fp FileDownloadProgress) (h http.Header, retry bool, err error) {
+func receive(resp *http.Response, destPath string, offset int64, held version, fp progress.FileDownloadProgress) (h http.Header, retry bool, err error) {
 	var total int64 // size of the whole file when the server says, else -1
 	switch {
 	case resp.StatusCode == http.StatusPartialContent && offset > 0:
@@ -247,7 +248,7 @@ func writeVersion(destPath string, v version) error {
 
 // copyCounting copies src to dst, reporting each chunk to fp, and returns the
 // file's size: start plus the bytes copied.
-func copyCounting(dst io.Writer, src io.Reader, start int64, fp FileDownloadProgress) (int64, error) {
+func copyCounting(dst io.Writer, src io.Reader, start int64, fp progress.FileDownloadProgress) (int64, error) {
 	size := start
 	buf := make([]byte, 32*1024)
 	for {

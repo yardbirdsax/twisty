@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"bytes"
 	"context"
 	"log"
@@ -112,7 +113,7 @@ func TestGeofabrikDownload_FallsBackToPreviousDay(t *testing.T) {
 	f := newGeofabrikFake(t, http.StatusServiceUnavailable)
 	dest := filepath.Join(t.TempDir(), "vermont.osm.pbf")
 
-	info, err := f.upstream().Download(context.Background(), fallbackRegion, dest, NoopFileDownloadProgress{})
+	info, err := f.upstream().Download(context.Background(), fallbackRegion, dest, progress.NoopFileDownloadProgress{})
 	if err != nil {
 		t.Fatalf("Download should fall back to yesterday's file: %v", err)
 	}
@@ -133,7 +134,7 @@ func TestDownloadPBF_FallsBackToPreviousDayAndWarns(t *testing.T) {
 	prev := logWriterForTest(&buf)
 	defer prev()
 
-	if err := downloadPBF(geofabrikPBFURL(f.URL, fallbackRegion), dest, NoopFileDownloadProgress{}); err != nil {
+	if err := downloadPBF(geofabrikPBFURL(f.URL, fallbackRegion), dest, progress.NoopFileDownloadProgress{}); err != nil {
 		t.Fatalf("downloadPBF should fall back: %v", err)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != "yesterday-pbf" {

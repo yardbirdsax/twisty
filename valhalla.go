@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/progress"
 	"io"
 	"log"
 	"net/http"
@@ -199,7 +200,7 @@ func runValhallaStart(regions string, port int, dataDir string, stderr io.Writer
 	}
 
 	// Download missing PBFs.
-	downloadProgress := newDownloadProgress(os.Stderr)
+	downloadProgress := progress.NewDownloadProgress(os.Stderr)
 	var missingURLs, missingPaths []string
 	for _, region := range allRegions {
 		filename := pbfFilename(region)
