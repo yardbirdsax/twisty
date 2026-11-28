@@ -1,4 +1,4 @@
-package main
+package geojson
 
 import (
 	"math"
@@ -10,24 +10,24 @@ import (
 
 func TestFilterFeaturesByBBox_segmentEndInsideBBox(t *testing.T) {
 	// A segment whose start is outside the bbox but end is inside should be included.
-	fc := geoJSONFeatureCollection{
+	fc := FeatureCollection{
 		Type: "FeatureCollection",
-		Features: []geoJSONFeature{
+		Features: []Feature{
 			{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: Geometry{
 					Type: "LineString",
 					Coordinates: [][2]float64{
 						{-77.0, 38.9}, // start: outside bbox (west of it)
 						{-76.9, 39.0}, // end: inside bbox
 					},
 				},
-				Properties: geoJSONSegmentProps{WayID: 1, Tier: 2},
+				Properties: SegmentProps{WayID: 1, Tier: 2},
 			},
 		},
 	}
 
-	result := filterFeaturesByBBox(fc, -76.95, 38.95, -76.85, 39.05)
+	result := FilterByBBox(fc, -76.95, 38.95, -76.85, 39.05)
 
 	if len(result.Features) != 1 {
 		t.Errorf("expected 1 feature (segment end inside bbox), got %d", len(result.Features))
@@ -36,24 +36,24 @@ func TestFilterFeaturesByBBox_segmentEndInsideBBox(t *testing.T) {
 
 func TestFilterFeaturesByBBox_bothEndpointsOutside(t *testing.T) {
 	// A segment with both endpoints outside the bbox should be excluded.
-	fc := geoJSONFeatureCollection{
+	fc := FeatureCollection{
 		Type: "FeatureCollection",
-		Features: []geoJSONFeature{
+		Features: []Feature{
 			{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: Geometry{
 					Type: "LineString",
 					Coordinates: [][2]float64{
 						{-78.0, 38.0},
 						{-78.1, 38.1},
 					},
 				},
-				Properties: geoJSONSegmentProps{WayID: 2, Tier: 1},
+				Properties: SegmentProps{WayID: 2, Tier: 1},
 			},
 		},
 	}
 
-	result := filterFeaturesByBBox(fc, -76.95, 38.95, -76.85, 39.05)
+	result := FilterByBBox(fc, -76.95, 38.95, -76.85, 39.05)
 
 	if len(result.Features) != 0 {
 		t.Errorf("expected 0 features (both endpoints outside bbox), got %d", len(result.Features))
@@ -62,24 +62,24 @@ func TestFilterFeaturesByBBox_bothEndpointsOutside(t *testing.T) {
 
 func TestFilterFeaturesByBBox_startInsideBBox(t *testing.T) {
 	// A segment whose start is inside the bbox should always be included (existing behavior).
-	fc := geoJSONFeatureCollection{
+	fc := FeatureCollection{
 		Type: "FeatureCollection",
-		Features: []geoJSONFeature{
+		Features: []Feature{
 			{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: Geometry{
 					Type: "LineString",
 					Coordinates: [][2]float64{
 						{-76.9, 39.0}, // start: inside bbox
 						{-77.0, 38.9}, // end: outside bbox
 					},
 				},
-				Properties: geoJSONSegmentProps{WayID: 3, Tier: 3},
+				Properties: SegmentProps{WayID: 3, Tier: 3},
 			},
 		},
 	}
 
-	result := filterFeaturesByBBox(fc, -76.95, 38.95, -76.85, 39.05)
+	result := FilterByBBox(fc, -76.95, 38.95, -76.85, 39.05)
 
 	if len(result.Features) != 1 {
 		t.Errorf("expected 1 feature (segment start inside bbox), got %d", len(result.Features))
@@ -87,7 +87,7 @@ func TestFilterFeaturesByBBox_startInsideBBox(t *testing.T) {
 }
 
 func TestCollectionsToRoadGeoJSON_emptyInput(t *testing.T) {
-	fc := collectionsToRoadGeoJSON(nil)
+	fc := RoadsFromCollections(nil)
 	if fc.Type != "FeatureCollection" {
 		t.Fatalf("expected FeatureCollection, got %q", fc.Type)
 	}
@@ -111,7 +111,7 @@ func TestCollectionsToRoadGeoJSON_colorAndCoordinates(t *testing.T) {
 			},
 		},
 	}
-	fc := collectionsToRoadGeoJSON([]quality.RoadCollection{col})
+	fc := RoadsFromCollections([]quality.RoadCollection{col})
 	if len(fc.Features) != 1 {
 		t.Fatalf("expected 1 feature, got %d", len(fc.Features))
 	}
@@ -147,46 +147,46 @@ func TestCollectionsToRoadGeoJSON_colorAndCoordinates(t *testing.T) {
 func TestFilterRoadFeaturesByBBox(t *testing.T) {
 	bbox := [4]float64{-76.0, 40.0, -75.0, 41.0} // west, south, east, north
 
-	makeFeature := func(name string, lines [][][2]float64) geoJSONRoadFeature {
-		return geoJSONRoadFeature{
+	makeFeature := func(name string, lines [][][2]float64) RoadFeature {
+		return RoadFeature{
 			Type:       "Feature",
-			Geometry:   geoJSONMultiLineGeometry{Type: "MultiLineString", Lines: lines},
-			Properties: geoJSONRoadProps{RoadName: name},
+			Geometry:   MultiLineGeometry{Type: "MultiLineString", Lines: lines},
+			Properties: RoadProps{RoadName: name},
 		}
 	}
 
 	tests := []struct {
 		name      string
-		features  []geoJSONRoadFeature
+		features  []RoadFeature
 		wantNames []string
 	}{
 		{
 			name: "single coord inside bbox is kept",
-			features: []geoJSONRoadFeature{
+			features: []RoadFeature{
 				makeFeature("Inside", [][][2]float64{{{-75.5, 40.5}}}),
 			},
 			wantNames: []string{"Inside"},
 		},
 		{
 			name: "single coord outside bbox is dropped",
-			features: []geoJSONRoadFeature{
+			features: []RoadFeature{
 				makeFeature("Outside", [][][2]float64{{{-80.0, 45.0}}}),
 			},
 			wantNames: []string{},
 		},
 		{
 			name: "second line string touches bbox — feature is kept",
-			features: []geoJSONRoadFeature{
+			features: []RoadFeature{
 				makeFeature("MultiLine", [][][2]float64{
 					{{-80.0, 45.0}, {-79.0, 44.0}}, // entirely outside
-					{{-75.5, 40.5}},                  // inside
+					{{-75.5, 40.5}},                // inside
 				}),
 			},
 			wantNames: []string{"MultiLine"},
 		},
 		{
 			name: "multiple coords per line, only last coord inside — feature is kept",
-			features: []geoJSONRoadFeature{
+			features: []RoadFeature{
 				makeFeature("MultiCoord", [][][2]float64{
 					{{-80.0, 45.0}, {-75.5, 40.5}},
 				}),
@@ -195,7 +195,7 @@ func TestFilterRoadFeaturesByBBox(t *testing.T) {
 		},
 		{
 			name: "mix of inside and outside features",
-			features: []geoJSONRoadFeature{
+			features: []RoadFeature{
 				makeFeature("Inside", [][][2]float64{{{-75.5, 40.5}}}),
 				makeFeature("Outside", [][][2]float64{{{-80.0, 45.0}}}),
 			},
@@ -205,8 +205,8 @@ func TestFilterRoadFeaturesByBBox(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			fc := geoJSONRoadFeatureCollection{Type: "FeatureCollection", Features: tc.features}
-			result := filterRoadFeaturesByBBox(fc, bbox[0], bbox[1], bbox[2], bbox[3])
+			fc := RoadFeatureCollection{Type: "FeatureCollection", Features: tc.features}
+			result := FilterRoadsByBBox(fc, bbox[0], bbox[1], bbox[2], bbox[3])
 			if len(result.Features) != len(tc.wantNames) {
 				t.Fatalf("got %d features, want %d", len(result.Features), len(tc.wantNames))
 			}
@@ -235,7 +235,7 @@ func TestCollectionsToRoadGeoJSON_maxSpeedMPH(t *testing.T) {
 				},
 			},
 		}
-		fc := collectionsToRoadGeoJSON([]quality.RoadCollection{col})
+		fc := RoadsFromCollections([]quality.RoadCollection{col})
 		if len(fc.Features) != 1 {
 			t.Fatalf("expected 1 feature, got %d", len(fc.Features))
 		}
@@ -263,7 +263,7 @@ func TestCollectionsToRoadGeoJSON_maxSpeedMPH(t *testing.T) {
 				},
 			},
 		}
-		fc := collectionsToRoadGeoJSON([]quality.RoadCollection{col})
+		fc := RoadsFromCollections([]quality.RoadCollection{col})
 		if len(fc.Features) != 1 {
 			t.Fatalf("expected 1 feature, got %d", len(fc.Features))
 		}
@@ -302,7 +302,7 @@ func TestCollectionsToGeoJSON_osmTags(t *testing.T) {
 			},
 		},
 	}
-	fc := collectionsToGeoJSON(collections, scoredWays)
+	fc := FromCollections(collections, scoredWays)
 	if len(fc.Features) != 1 {
 		t.Fatalf("expected 1 feature, got %d", len(fc.Features))
 	}
@@ -333,7 +333,7 @@ func TestCollectionsToGeoJSON_missingMaxspeed(t *testing.T) {
 			},
 		},
 	}
-	fc := collectionsToGeoJSON(collections, scoredWays)
+	fc := FromCollections(collections, scoredWays)
 	if len(fc.Features) != 1 {
 		t.Fatalf("expected 1 feature, got %d", len(fc.Features))
 	}

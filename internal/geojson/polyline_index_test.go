@@ -1,4 +1,4 @@
-package main
+package geojson
 
 import (
 	"math"
@@ -10,7 +10,7 @@ import (
 	"github.com/yardbirdsax/twisty/geo"
 )
 
-// isNearPolyline is the linear-scan reference for polylineIndex.Near: it checks
+// isNearPolyline is the linear-scan reference for PolylineIndex.Near: it checks
 // every segment, so it is only suitable for small inputs. The index must agree
 // with it on every input.
 func isNearPolyline(point geo.Coord, polyline [][2]float64, thresholdM float64) bool {
@@ -74,7 +74,7 @@ func TestPolylineIndex_Near(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := newPolylineIndex(tt.poly, 50).Near(tt.p); got != tt.want {
+			if got := NewPolylineIndex(tt.poly, 50).Near(tt.p); got != tt.want {
 				t.Errorf("Near = %v, want %v", got, tt.want)
 			}
 		})
@@ -98,7 +98,7 @@ func TestPolylineIndex_agreesWithLinearScan(t *testing.T) {
 				poly = append(poly, pos)
 			}
 			polyline := coordsToPolyline(poly)
-			idx := newPolylineIndex(polyline, 50)
+			idx := NewPolylineIndex(polyline, 50)
 
 			var near, far int
 			for range 5000 {
@@ -125,7 +125,7 @@ func TestPolylineIndex_longSegmentSpanningManyCells(t *testing.T) {
 	a := geo.Coord{Lat: 40.0, Lon: -75.5}
 	b := offsetM(a, 3000, 4000) // a single 5 km diagonal segment
 	polyline := coordsToPolyline([]geo.Coord{a, b})
-	idx := newPolylineIndex(polyline, 50)
+	idx := NewPolylineIndex(polyline, 50)
 
 	for i := 0; i <= 100; i++ {
 		f := float64(i) / 100
@@ -144,7 +144,7 @@ func TestPolylineIndex_veryLongSegmentFallsBackToChecking(t *testing.T) {
 	a := geo.Coord{Lat: 40.0, Lon: -75.5}
 	b := offsetM(a, 30000, 40000) // a 50 km segment: far more cells than the index will file
 	polyline := coordsToPolyline([]geo.Coord{a, b})
-	idx := newPolylineIndex(polyline, 50)
+	idx := NewPolylineIndex(polyline, 50)
 	// Asserts on an internal field on purpose: without it this test would pass
 	// even if the always-check path were never exercised.
 	if len(idx.unfiled) != 1 {
@@ -167,7 +167,7 @@ func TestPolylineIndex_veryLongSegmentFallsBackToChecking(t *testing.T) {
 // grid cells do not.
 func TestPolylineIndex_matchesAcrossTheAntimeridian(t *testing.T) {
 	polyline := [][2]float64{{0, -179.9999}, {0.001, -179.9999}}
-	idx := newPolylineIndex(polyline, 50)
+	idx := NewPolylineIndex(polyline, 50)
 	q := geo.Coord{Lat: 0.0005, Lon: 179.9999} // about 22 m away across the seam
 
 	if !isNearPolyline(q, polyline, 50) {
@@ -189,7 +189,7 @@ func TestPolylineIndex_agreesNearThePoles(t *testing.T) {
 		poly = append(poly, pos)
 	}
 	polyline := coordsToPolyline(poly)
-	idx := newPolylineIndex(polyline, 50)
+	idx := NewPolylineIndex(polyline, 50)
 
 	var near int
 	for range 2000 {
@@ -228,7 +228,7 @@ func TestPolylineIndex_terminatesOnOutOfRangeCoordinates(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				idx := newPolylineIndex(polyline, 50)
+				idx := NewPolylineIndex(polyline, 50)
 				for _, q := range queries {
 					if got, want := idx.Near(q), isNearPolyline(q, polyline, 50); got != want {
 						t.Errorf("Near(%v) = %v, linear scan says %v", q, got, want)
@@ -238,7 +238,7 @@ func TestPolylineIndex_terminatesOnOutOfRangeCoordinates(t *testing.T) {
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
-				t.Fatal("newPolylineIndex/Near did not terminate")
+				t.Fatal("NewPolylineIndex/Near did not terminate")
 			}
 		})
 	}
@@ -267,10 +267,25 @@ func BenchmarkNearPolyline(b *testing.B) {
 		}
 	})
 	b.Run("index", func(b *testing.B) {
-		idx := newPolylineIndex(polyline, 50)
+		idx := NewPolylineIndex(polyline, 50)
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			idx.Near(queries[i%len(queries)])
 		}
 	})
+}
+
+func TestIsNearPolyline(t *testing.T) {
+	polyline := [][2]float64{
+		{40.0, -75.5},
+		{40.01, -75.5},
+	}
+
+	if !isNearPolyline(geo.Coord{Lat: 40.005, Lon: -75.5}, polyline, 50) {
+		t.Fatal("expected point on polyline to be near")
+	}
+
+	if isNearPolyline(geo.Coord{Lat: 41.0, Lon: -74.0}, polyline, 50) {
+		t.Fatal("expected distant point to not be near")
+	}
 }

@@ -1,4 +1,4 @@
-package main
+package geojson
 
 import (
 	"math"
@@ -27,7 +27,7 @@ const (
 
 type cellKey struct{ y, x int32 }
 
-// polylineIndex answers the same question as the linear scan in
+// PolylineIndex answers the same question as the linear scan in
 // isNearPolyline (see polyline_index_test.go) — is a point within thresholdM of
 // a polyline — but files each segment under the grid cells it can reach, so a
 // query tests only the few segments near the point instead of the whole route.
@@ -36,7 +36,7 @@ type cellKey struct{ y, x int32 }
 //
 // It must return exactly what the linear scan returns, on any input. Segments it
 // cannot file exactly (see unfiled) are checked on every query instead.
-type polylineIndex struct {
+type PolylineIndex struct {
 	poly      [][2]float64
 	threshold float64
 	cells     map[cellKey][]int32 // segment i runs poly[i] -> poly[i+1]
@@ -46,8 +46,8 @@ type polylineIndex struct {
 	unfiled []int32
 }
 
-func newPolylineIndex(polyline [][2]float64, thresholdM float64) *polylineIndex {
-	idx := &polylineIndex{poly: polyline, threshold: thresholdM, cells: map[cellKey][]int32{}}
+func NewPolylineIndex(polyline [][2]float64, thresholdM float64) *PolylineIndex {
+	idx := &PolylineIndex{poly: polyline, threshold: thresholdM, cells: map[cellKey][]int32{}}
 	latPad := thresholdM * indexPadFactor / indexMetersPerDegLat
 	for i := 0; i+1 < len(polyline); i++ {
 		a, b := polyline[i], polyline[i+1]
@@ -97,7 +97,7 @@ func isFinite(vs ...float64) bool {
 }
 
 // Near reports whether p is within the threshold of the polyline.
-func (idx *polylineIndex) Near(p geo.Coord) bool {
+func (idx *PolylineIndex) Near(p geo.Coord) bool {
 	if len(idx.poly) == 0 {
 		return false
 	}
@@ -121,8 +121,30 @@ func (idx *polylineIndex) Near(p geo.Coord) bool {
 	return false
 }
 
-func (idx *polylineIndex) segmentNear(p geo.Coord, i int32) bool {
+func (idx *PolylineIndex) segmentNear(p geo.Coord, i int32) bool {
 	a := geo.Coord{Lat: idx.poly[i][0], Lon: idx.poly[i][1]}
 	b := geo.Coord{Lat: idx.poly[i+1][0], Lon: idx.poly[i+1][1]}
 	return distPointToSegment(p, a, b) <= idx.threshold
+}
+
+// distPointToSegment returns the minimum distance in meters from point p to segment ab.
+func distPointToSegment(p, a, b geo.Coord) float64 {
+	// Project p onto segment ab using a flat-earth approximation (valid for short segments).
+	dLat := b.Lat - a.Lat
+	dLon := b.Lon - a.Lon
+	lenSq := dLat*dLat + dLon*dLon
+	if lenSq == 0 {
+		return geo.Haversine(p, a)
+	}
+	t := ((p.Lat-a.Lat)*dLat + (p.Lon-a.Lon)*dLon) / lenSq
+	if t < 0 {
+		t = 0
+	} else if t > 1 {
+		t = 1
+	}
+	closest := geo.Coord{
+		Lat: a.Lat + t*dLat,
+		Lon: a.Lon + t*dLon,
+	}
+	return geo.Haversine(p, closest)
 }

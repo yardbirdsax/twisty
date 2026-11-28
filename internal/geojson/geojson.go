@@ -1,4 +1,4 @@
-package main
+package geojson
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"github.com/yardbirdsax/twisty/quality"
 )
 
-type geoJSONSegmentProps struct {
+type SegmentProps struct {
 	RoadName string  `json:"road_name"`
 	Tier     int     `json:"tier"`
 	Score    float64 `json:"score"`
@@ -15,23 +15,23 @@ type geoJSONSegmentProps struct {
 	Maxspeed *string `json:"maxspeed,omitempty"`
 }
 
-type geoJSONGeometry struct {
+type Geometry struct {
 	Type        string       `json:"type"`
 	Coordinates [][2]float64 `json:"coordinates"`
 }
 
-type geoJSONFeature struct {
-	Type       string              `json:"type"`
-	Geometry   geoJSONGeometry     `json:"geometry"`
-	Properties geoJSONSegmentProps `json:"properties"`
+type Feature struct {
+	Type       string       `json:"type"`
+	Geometry   Geometry     `json:"geometry"`
+	Properties SegmentProps `json:"properties"`
 }
 
-type geoJSONFeatureCollection struct {
-	Type     string           `json:"type"`
-	Features []geoJSONFeature `json:"features"`
+type FeatureCollection struct {
+	Type     string    `json:"type"`
+	Features []Feature `json:"features"`
 }
 
-func collectionsToGeoJSON(collections []quality.RoadCollection, scoredWays quality.ScoredWays) geoJSONFeatureCollection {
+func FromCollections(collections []quality.RoadCollection, scoredWays quality.ScoredWays) FeatureCollection {
 	tagsByWayID := make(map[int64]map[string]string, len(scoredWays))
 	for _, sw := range scoredWays {
 		tagsByWayID[sw.WayID] = sw.Tags
@@ -41,13 +41,13 @@ func collectionsToGeoJSON(collections []quality.RoadCollection, scoredWays quali
 	for _, c := range collections {
 		total += len(c.Segments)
 	}
-	fc := geoJSONFeatureCollection{
+	fc := FeatureCollection{
 		Type:     "FeatureCollection",
-		Features: make([]geoJSONFeature, 0, total),
+		Features: make([]Feature, 0, total),
 	}
 	for _, c := range collections {
 		for _, seg := range c.Segments {
-			props := geoJSONSegmentProps{
+			props := SegmentProps{
 				RoadName: c.DisplayName(),
 				Tier:     seg.Tier,
 				Score:    seg.Score,
@@ -61,9 +61,9 @@ func collectionsToGeoJSON(collections []quality.RoadCollection, scoredWays quali
 					props.Maxspeed = &ms
 				}
 			}
-			fc.Features = append(fc.Features, geoJSONFeature{
+			fc.Features = append(fc.Features, Feature{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: Geometry{
 					Type: "LineString",
 					Coordinates: [][2]float64{
 						{seg.Start.Lon, seg.Start.Lat},
@@ -77,8 +77,8 @@ func collectionsToGeoJSON(collections []quality.RoadCollection, scoredWays quali
 	return fc
 }
 
-func filterFeaturesByBBox(fc geoJSONFeatureCollection, west, south, east, north float64) geoJSONFeatureCollection {
-	out := geoJSONFeatureCollection{Type: "FeatureCollection", Features: []geoJSONFeature{}}
+func FilterByBBox(fc FeatureCollection, west, south, east, north float64) FeatureCollection {
+	out := FeatureCollection{Type: "FeatureCollection", Features: []Feature{}}
 	for _, f := range fc.Features {
 		if len(f.Geometry.Coordinates) == 0 {
 			continue
@@ -94,7 +94,7 @@ func filterFeaturesByBBox(fc geoJSONFeatureCollection, west, south, east, north 
 	return out
 }
 
-func parseBBox(s string) (west, south, east, north float64, err error) {
+func ParseBBox(s string) (west, south, east, north float64, err error) {
 	if s == "" {
 		return -180, -90, 180, 90, nil
 	}
@@ -102,31 +102,31 @@ func parseBBox(s string) (west, south, east, north float64, err error) {
 	return
 }
 
-type geoJSONRoadProps struct {
+type RoadProps struct {
 	RoadName    string   `json:"road_name"`
 	Score       float64  `json:"score"`
 	Color       string   `json:"color"`
 	MaxSpeedMPH *float64 `json:"max_speed_mph"`
 }
 
-type geoJSONMultiLineGeometry struct {
+type MultiLineGeometry struct {
 	Type  string         `json:"type"`
 	Lines [][][2]float64 `json:"coordinates"`
 }
 
-type geoJSONRoadFeature struct {
-	Type       string                   `json:"type"`
-	Geometry   geoJSONMultiLineGeometry `json:"geometry"`
-	Properties geoJSONRoadProps         `json:"properties"`
+type RoadFeature struct {
+	Type       string            `json:"type"`
+	Geometry   MultiLineGeometry `json:"geometry"`
+	Properties RoadProps         `json:"properties"`
 }
 
-type geoJSONRoadFeatureCollection struct {
-	Type     string               `json:"type"`
-	Features []geoJSONRoadFeature `json:"features"`
+type RoadFeatureCollection struct {
+	Type     string        `json:"type"`
+	Features []RoadFeature `json:"features"`
 }
 
-func filterRoadFeaturesByBBox(fc geoJSONRoadFeatureCollection, west, south, east, north float64) geoJSONRoadFeatureCollection {
-	out := geoJSONRoadFeatureCollection{Type: "FeatureCollection", Features: []geoJSONRoadFeature{}}
+func FilterRoadsByBBox(fc RoadFeatureCollection, west, south, east, north float64) RoadFeatureCollection {
+	out := RoadFeatureCollection{Type: "FeatureCollection", Features: []RoadFeature{}}
 outer:
 	for _, f := range fc.Features {
 		for _, line := range f.Geometry.Lines {
@@ -141,10 +141,10 @@ outer:
 	return out
 }
 
-func collectionsToRoadGeoJSON(collections []quality.RoadCollection) geoJSONRoadFeatureCollection {
-	fc := geoJSONRoadFeatureCollection{
+func RoadsFromCollections(collections []quality.RoadCollection) RoadFeatureCollection {
+	fc := RoadFeatureCollection{
 		Type:     "FeatureCollection",
-		Features: make([]geoJSONRoadFeature, 0, len(collections)),
+		Features: make([]RoadFeature, 0, len(collections)),
 	}
 	for _, c := range collections {
 		if len(c.Segments) == 0 {
@@ -167,13 +167,13 @@ func collectionsToRoadGeoJSON(collections []quality.RoadCollection) geoJSONRoadF
 			maxSpeedMPH = &mph
 		}
 
-		fc.Features = append(fc.Features, geoJSONRoadFeature{
+		fc.Features = append(fc.Features, RoadFeature{
 			Type: "Feature",
-			Geometry: geoJSONMultiLineGeometry{
+			Geometry: MultiLineGeometry{
 				Type:  "MultiLineString",
 				Lines: lines,
 			},
-			Properties: geoJSONRoadProps{
+			Properties: RoadProps{
 				RoadName:    c.DisplayName(),
 				Score:       c.TotalScore,
 				Color:       color,

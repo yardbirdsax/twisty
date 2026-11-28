@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/geo"
 	"github.com/yardbirdsax/twisty/geocode"
+	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 	"github.com/yardbirdsax/twisty/route"
 )
@@ -490,28 +491,6 @@ func tilesForPolyline(points [][2]float64, tileSizeDeg float64) []quality.Tile {
 	return tiles
 }
 
-// distPointToSegment returns the minimum distance in meters from point p to segment ab.
-func distPointToSegment(p, a, b geo.Coord) float64 {
-	// Project p onto segment ab using a flat-earth approximation (valid for short segments).
-	dLat := b.Lat - a.Lat
-	dLon := b.Lon - a.Lon
-	lenSq := dLat*dLat + dLon*dLon
-	if lenSq == 0 {
-		return geo.Haversine(p, a)
-	}
-	t := ((p.Lat-a.Lat)*dLat + (p.Lon-a.Lon)*dLon) / lenSq
-	if t < 0 {
-		t = 0
-	} else if t > 1 {
-		t = 1
-	}
-	closest := geo.Coord{
-		Lat: a.Lat + t*dLat,
-		Lon: a.Lon + t*dLon,
-	}
-	return geo.Haversine(p, closest)
-}
-
 type scoreRequest struct {
 	Points [][2]float64 `json:"points"`
 }
@@ -651,7 +630,7 @@ func (s *buildServer) scoreFromCachedTiles(tiles []quality.Tile, scorer *quality
 	// Built once per request: the route is checked against every segment of
 	// every tile, and a linear scan per segment is what made long routes slow.
 	indexStart := time.Now()
-	nearRoute := newPolylineIndex(routePoints, routeMatchThresholdM)
+	nearRoute := geojson.NewPolylineIndex(routePoints, routeMatchThresholdM)
 	match += time.Since(indexStart)
 
 	for _, t := range tiles {
@@ -905,14 +884,14 @@ func (s *buildServer) tilesInBBox(west, south, east, north float64) []quality.Ti
 }
 
 type segmentsResponse struct {
-	Type         string           `json:"type"`
-	Features     []geoJSONFeature `json:"features"`
-	PendingTiles int              `json:"pending_tiles"`
-	FailedTiles  int              `json:"failed_tiles"`
+	Type         string            `json:"type"`
+	Features     []geojson.Feature `json:"features"`
+	PendingTiles int               `json:"pending_tiles"`
+	FailedTiles  int               `json:"failed_tiles"`
 }
 
 func (s *buildServer) handleSegments(w http.ResponseWriter, r *http.Request) {
-	west, south, east, north, err := parseBBox(r.URL.Query().Get("bbox"))
+	west, south, east, north, err := geojson.ParseBBox(r.URL.Query().Get("bbox"))
 	if err != nil {
 		http.Error(w, "invalid bbox", http.StatusBadRequest)
 		return
@@ -936,8 +915,8 @@ func (s *buildServer) handleSegments(w http.ResponseWriter, r *http.Request) {
 		allScoredWays = append(allScoredWays, result.ScoredWays...)
 	}
 
-	fc := collectionsToGeoJSON(allCollections, allScoredWays)
-	filtered := filterFeaturesByBBox(fc, west, south, east, north)
+	fc := geojson.FromCollections(allCollections, allScoredWays)
+	filtered := geojson.FilterByBBox(fc, west, south, east, north)
 	resp := segmentsResponse{
 		Type:         filtered.Type,
 		Features:     filtered.Features,
@@ -949,14 +928,14 @@ func (s *buildServer) handleSegments(w http.ResponseWriter, r *http.Request) {
 }
 
 type roadSegmentsResponse struct {
-	Type         string               `json:"type"`
-	Features     []geoJSONRoadFeature `json:"features"`
-	PendingTiles int                  `json:"pending_tiles"`
-	FailedTiles  int                  `json:"failed_tiles"`
+	Type         string                `json:"type"`
+	Features     []geojson.RoadFeature `json:"features"`
+	PendingTiles int                   `json:"pending_tiles"`
+	FailedTiles  int                   `json:"failed_tiles"`
 }
 
 func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request) {
-	west, south, east, north, err := parseBBox(r.URL.Query().Get("bbox"))
+	west, south, east, north, err := geojson.ParseBBox(r.URL.Query().Get("bbox"))
 	if err != nil {
 		http.Error(w, "invalid bbox", http.StatusBadRequest)
 		return
@@ -978,8 +957,8 @@ func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request)
 		allCollections = append(allCollections, quality.Aggregate(result.ScoredWays)...)
 	}
 
-	fc := collectionsToRoadGeoJSON(allCollections)
-	filtered := filterRoadFeaturesByBBox(fc, west, south, east, north)
+	fc := geojson.RoadsFromCollections(allCollections)
+	filtered := geojson.FilterRoadsByBBox(fc, west, south, east, north)
 	resp := roadSegmentsResponse{
 		Type:         filtered.Type,
 		Features:     filtered.Features,
@@ -1027,7 +1006,7 @@ func (s *buildServer) runTileSSEBroadcaster() {
 			continue
 		}
 		collections := quality.Aggregate(result.ScoredWays)
-		fc := collectionsToGeoJSON(collections, result.ScoredWays)
+		fc := geojson.FromCollections(collections, result.ScoredWays)
 		payload, err := json.Marshal(fc)
 		if err != nil {
 			continue
@@ -1037,7 +1016,7 @@ func (s *buildServer) runTileSSEBroadcaster() {
 }
 
 func (s *buildServer) handleTiles(w http.ResponseWriter, r *http.Request) {
-	west, south, east, north, err := parseBBox(r.URL.Query().Get("bbox"))
+	west, south, east, north, err := geojson.ParseBBox(r.URL.Query().Get("bbox"))
 	if err != nil {
 		http.Error(w, "invalid bbox", http.StatusBadRequest)
 		return
@@ -1050,7 +1029,7 @@ func (s *buildServer) handleTiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *buildServer) handleDebugTiles(w http.ResponseWriter, r *http.Request) {
-	west, south, east, north, err := parseBBox(r.URL.Query().Get("bbox"))
+	west, south, east, north, err := geojson.ParseBBox(r.URL.Query().Get("bbox"))
 	if err != nil {
 		http.Error(w, "invalid bbox", http.StatusBadRequest)
 		return

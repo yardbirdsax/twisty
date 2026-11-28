@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/yardbirdsax/twisty/geo"
+	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 )
 
@@ -28,7 +29,7 @@ func TestCollectionsToGeoJSON(t *testing.T) {
 		},
 	}
 
-	fc := collectionsToGeoJSON(collections, quality.ScoredWays{})
+	fc := geojson.FromCollections(collections, quality.ScoredWays{})
 
 	if fc.Type != "FeatureCollection" {
 		t.Fatalf("expected FeatureCollection, got %q", fc.Type)
@@ -65,7 +66,7 @@ func TestCollectionsToGeoJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)
 	}
-	var roundtrip geoJSONFeatureCollection
+	var roundtrip geojson.FeatureCollection
 	if err := json.Unmarshal(data, &roundtrip); err != nil {
 		t.Fatalf("json.Unmarshal: %v", err)
 	}
@@ -75,38 +76,38 @@ func TestCollectionsToGeoJSON(t *testing.T) {
 }
 
 func TestFilterFeaturesByBBox(t *testing.T) {
-	fc := geoJSONFeatureCollection{
+	fc := geojson.FeatureCollection{
 		Type: "FeatureCollection",
-		Features: []geoJSONFeature{
+		Features: []geojson.Feature{
 			{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: geojson.Geometry{
 					Type:        "LineString",
 					Coordinates: [][2]float64{{-78.1, 41.1}, {-78.2, 41.2}},
 				},
-				Properties: geoJSONSegmentProps{RoadName: "Inside"},
+				Properties: geojson.SegmentProps{RoadName: "Inside"},
 			},
 			{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: geojson.Geometry{
 					Type:        "LineString",
 					Coordinates: [][2]float64{{-80.0, 45.0}, {-80.1, 45.1}},
 				},
-				Properties: geoJSONSegmentProps{RoadName: "Outside"},
+				Properties: geojson.SegmentProps{RoadName: "Outside"},
 			},
 			{
 				Type: "Feature",
-				Geometry: geoJSONGeometry{
+				Geometry: geojson.Geometry{
 					Type:        "LineString",
 					Coordinates: [][2]float64{{-78.5, 41.5}, {-80.0, 45.0}},
 				},
-				Properties: geoJSONSegmentProps{RoadName: "Straddles"},
+				Properties: geojson.SegmentProps{RoadName: "Straddles"},
 			},
 		},
 	}
 
 	t.Run("returns only features whose start falls within bbox", func(t *testing.T) {
-		got := filterFeaturesByBBox(fc, -79.0, 41.0, -78.0, 42.0)
+		got := geojson.FilterByBBox(fc, -79.0, 41.0, -78.0, 42.0)
 		if len(got.Features) != 2 {
 			t.Fatalf("expected 2 features, got %d", len(got.Features))
 		}
@@ -126,7 +127,7 @@ func TestFilterFeaturesByBBox(t *testing.T) {
 	})
 
 	t.Run("returns all features when bbox is empty string values", func(t *testing.T) {
-		got := filterFeaturesByBBox(fc, -180, -90, 180, 90)
+		got := geojson.FilterByBBox(fc, -180, -90, 180, 90)
 		if len(got.Features) != 3 {
 			t.Fatalf("expected 3 features, got %d", len(got.Features))
 		}
@@ -149,7 +150,7 @@ func TestDiagServeHandlers(t *testing.T) {
 		},
 	}
 
-	fc := collectionsToGeoJSON(collections, quality.ScoredWays{})
+	fc := geojson.FromCollections(collections, quality.ScoredWays{})
 	fcJSON, err := json.Marshal(fc)
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)
@@ -193,7 +194,7 @@ func TestDiagServeHandlers(t *testing.T) {
 		if !strings.Contains(ct, "application/json") {
 			t.Fatalf("expected application/json, got %q", ct)
 		}
-		var fc geoJSONFeatureCollection
+		var fc geojson.FeatureCollection
 		if err := json.NewDecoder(resp.Body).Decode(&fc); err != nil {
 			t.Fatalf("decode GeoJSON: %v", err)
 		}

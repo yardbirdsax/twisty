@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yardbirdsax/twisty/diag"
+	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 )
 
@@ -163,7 +164,7 @@ func diagServe(cacheDir string, port int) error {
 
 	fmt.Fprintf(os.Stderr, "Serializing segments to GeoJSON...\n")
 	t1 := time.Now()
-	fc := collectionsToGeoJSON(result.Collections, allScoredWays)
+	fc := geojson.FromCollections(result.Collections, allScoredWays)
 	fcJSON, err := json.Marshal(fc)
 	if err != nil {
 		return fmt.Errorf("serializing GeoJSON: %w", err)
@@ -186,7 +187,7 @@ func diagServe(cacheDir string, port int) error {
 }
 
 func buildDiagMux(fcJSON []byte) (*http.ServeMux, error) {
-	var fc geoJSONFeatureCollection
+	var fc geojson.FeatureCollection
 	if err := json.Unmarshal(fcJSON, &fc); err != nil {
 		return nil, fmt.Errorf("unmarshal GeoJSON: %w", err)
 	}
@@ -204,12 +205,12 @@ func buildDiagMux(fcJSON []byte) (*http.ServeMux, error) {
 	})
 	mux.HandleFunc("/api/segments", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		west, south, east, north, err := parseBBox(q.Get("bbox"))
+		west, south, east, north, err := geojson.ParseBBox(q.Get("bbox"))
 		if err != nil {
 			http.Error(w, "invalid bbox", http.StatusBadRequest)
 			return
 		}
-		filtered := filterFeaturesByBBox(fc, west, south, east, north)
+		filtered := geojson.FilterByBBox(fc, west, south, east, north)
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(filtered); err != nil {
 			log.Printf("diag: write /api/segments: %v", err)
@@ -217,4 +218,3 @@ func buildDiagMux(fcJSON []byte) (*http.ServeMux, error) {
 	})
 	return mux, nil
 }
-

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yardbirdsax/twisty/geo"
 	"github.com/yardbirdsax/twisty/geocode"
+	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 )
 
@@ -314,21 +314,6 @@ func TestTilesForPolyline(t *testing.T) {
 	}
 }
 
-func TestIsNearPolyline(t *testing.T) {
-	polyline := [][2]float64{
-		{40.0, -75.5},
-		{40.01, -75.5},
-	}
-
-	if !isNearPolyline(geo.Coord{Lat: 40.005, Lon: -75.5}, polyline, 50) {
-		t.Fatal("expected point on polyline to be near")
-	}
-
-	if isNearPolyline(geo.Coord{Lat: 41.0, Lon: -74.0}, polyline, 50) {
-		t.Fatal("expected distant point to not be near")
-	}
-}
-
 func TestHandleExport_gpx(t *testing.T) {
 	srv := &buildServer{}
 	body := `{
@@ -578,7 +563,7 @@ func TestHandleSegments_emptyCache(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	var fc geoJSONFeatureCollection
+	var fc geojson.FeatureCollection
 	if err := json.NewDecoder(w.Body).Decode(&fc); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -848,7 +833,7 @@ func TestBuildServer_integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GET /api/segments: %v", err)
 	}
-	var segFC geoJSONFeatureCollection
+	var segFC geojson.FeatureCollection
 	if err := json.NewDecoder(resp.Body).Decode(&segFC); err != nil {
 		t.Fatalf("decode /api/segments: %v", err)
 	}
