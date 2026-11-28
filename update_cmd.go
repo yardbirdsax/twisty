@@ -163,7 +163,9 @@ func (g geofabrikUpstream) url(region string) string {
 }
 
 func (g geofabrikUpstream) Download(ctx context.Context, region, destPath string, fp FileDownloadProgress) (UpstreamInfo, error) {
-	h, err := fetchToFile(ctx, g.client, g.url(region), destPath, fp)
+	h, date, err := withPreviousDayFallback(g.url(region), func(u string) (http.Header, error) {
+		return fetchToFile(ctx, g.client, u, destPath, fp)
+	})
 	if err != nil {
 		return UpstreamInfo{}, err
 	}
@@ -171,13 +173,21 @@ func (g geofabrikUpstream) Download(ctx context.Context, region, destPath string
 	if err != nil {
 		// No usable header: the zero time makes the region count as changed
 		// again on the next run, the safe direction.
-		return UpstreamInfo{}, nil
+		return UpstreamInfo{FallbackDate: date}, nil
 	}
-	return UpstreamInfo{LastModified: lm.UTC()}, nil
+	return UpstreamInfo{LastModified: lm.UTC(), FallbackDate: date}, nil
 }
 
 func (g geofabrikUpstream) Head(ctx context.Context, region string) (UpstreamInfo, error) {
-	url := g.url(region)
+	info, date, err := withPreviousDayFallback(g.url(region), func(u string) (UpstreamInfo, error) {
+		return g.head(ctx, u)
+	})
+	info.FallbackDate = date
+	return info, err
+}
+
+// head issues one bounded HEAD request for url.
+func (g geofabrikUpstream) head(ctx context.Context, url string) (UpstreamInfo, error) {
 	timeout := g.headTimeout
 	if timeout == 0 {
 		timeout = defaultHeadTimeout
@@ -197,7 +207,7 @@ func (g geofabrikUpstream) Head(ctx context.Context, region string) (UpstreamInf
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return UpstreamInfo{}, fmt.Errorf("HEAD %s: unexpected status %s", url, resp.Status)
+		return UpstreamInfo{}, &statusError{Method: http.MethodHead, URL: resp.Request.URL.String(), Status: resp.Status}
 	}
 	lm, err := http.ParseTime(resp.Header.Get("Last-Modified"))
 	if err != nil {
@@ -247,6 +257,9 @@ func renderUpdateReport(w io.Writer, rep UpdateReport, opts UpdateOptions) {
 			fmt.Fprintf(w, "  %-40s %s", r.Region, verdict)
 			if r.HasDataAge {
 				fmt.Fprintf(w, ", data age %s", formatAge(r.DataAge))
+			}
+			if r.FallbackDate != "" {
+				fmt.Fprintf(w, " [warning: today's extract is not published yet; checked the %s extract]", r.FallbackDate)
 			}
 			fmt.Fprintln(w)
 		}

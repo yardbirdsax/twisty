@@ -17,6 +17,9 @@ import (
 type UpstreamInfo struct {
 	LastModified  time.Time
 	ContentLength int64
+	// FallbackDate is set (YYYY-MM-DD) when today's dated extract was not
+	// published and the previous day's was used instead.
+	FallbackDate string
 }
 
 // UpstreamClient talks to the upstream extract provider (Geofabrik).
@@ -219,7 +222,10 @@ type RegionStatus struct {
 	HasDataAge bool
 	// ContentLength is the upstream download size of the current extract.
 	ContentLength int64
-	Err           error
+	// FallbackDate is set when today's extract was not published and the
+	// previous day's (this date, YYYY-MM-DD) was used for the check.
+	FallbackDate string
+	Err          error
 }
 
 // StageTiming is the wall-clock time one stage of a refresh took, including a
@@ -389,6 +395,10 @@ func checkService(ctx context.Context, deps UpdateDeps, opts UpdateOptions, svc 
 		}
 		rs.Upstream = info.LastModified
 		rs.ContentLength = info.ContentLength
+		rs.FallbackDate = info.FallbackDate
+		if info.FallbackDate != "" {
+			deps.logf("%s/%s: today's extract not published; using the %s extract", svc, region, info.FallbackDate)
+		}
 		held, hasStamp := readServiceStamp(deps.Root.PBFDir, svc, region)
 		rs.HeldStamp = held
 		switch {

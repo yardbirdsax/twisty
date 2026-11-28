@@ -91,9 +91,14 @@ func geofabrikPBFURL(baseURL, region string) string {
 // reporting progress via the provided FileDownloadProgress, and records the
 // upstream stamp beside it.
 func downloadPBF(url, destPath string, fp FileDownloadProgress) error {
-	h, err := fetchToFile(context.Background(), http.DefaultClient, url, destPath, fp)
+	h, date, err := withPreviousDayFallback(url, func(u string) (http.Header, error) {
+		return fetchToFile(context.Background(), http.DefaultClient, u, destPath, fp)
+	})
 	if err != nil {
 		return err
+	}
+	if date != "" {
+		log.Printf("warning: today's extract for %s is not published yet; downloaded the %s extract instead", filepath.Base(destPath), date)
 	}
 	if err := recordUpstreamStampForDownload(destPath, h); err != nil {
 		return fmt.Errorf("recording upstream stamp: %w", err)
@@ -177,7 +182,7 @@ func receive(resp *http.Response, destPath string, offset int64, held version, f
 		log.Printf("resume of %s: partial does not fit the file upstream; starting over", filepath.Base(destPath))
 		return nil, true, nil
 	default:
-		return nil, false, fmt.Errorf("GET %s: unexpected status %s", resp.Request.URL, resp.Status)
+		return nil, false, &statusError{Method: http.MethodGet, URL: resp.Request.URL.String(), Status: resp.Status}
 	}
 
 	flags := os.O_WRONLY | os.O_CREATE
