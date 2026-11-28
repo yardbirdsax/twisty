@@ -1,4 +1,4 @@
-package cli
+package diag
 
 import (
 	"context"
@@ -76,9 +76,9 @@ func inflightSnapshot() map[string]int {
 	return counts
 }
 
-// noteInflight attaches a note to the request carried by ctx. It is a no-op
-// outside loggingMiddleware.
-func noteInflight(ctx context.Context, note string) {
+// NoteInflight attaches a note to the request carried by ctx. It is a no-op
+// outside LoggingMiddleware.
+func NoteInflight(ctx context.Context, note string) {
 	id := requestIDFrom(ctx)
 	inflightMu.Lock()
 	defer inflightMu.Unlock()
@@ -103,15 +103,15 @@ func cpuUnexplainedByRequests(cpuPct float64, entries []inflightEntry) bool {
 
 type requestIDKey struct{}
 
-// requestIDFrom returns the id loggingMiddleware assigned to the request, or 0.
+// requestIDFrom returns the id LoggingMiddleware assigned to the request, or 0.
 func requestIDFrom(ctx context.Context) uint64 {
 	id, _ := ctx.Value(requestIDKey{}).(uint64)
 	return id
 }
 
-// pointsHash is a short stable fingerprint of a polyline. Identical hashes in
+// PointsHash is a short stable fingerprint of a polyline. Identical hashes in
 // the log mean the client sent the same route more than once.
-func pointsHash(points [][2]float64) string {
+func PointsHash(points [][2]float64) string {
 	h := fnv.New64a()
 	var buf [8]byte
 	for _, p := range points {
@@ -123,22 +123,30 @@ func pointsHash(points [][2]float64) string {
 	return fmt.Sprintf("%08x", h.Sum64()&0xffffffff)
 }
 
-// logScoreStats logs the work one scoring request did, tagged with the request
+// ScoreWork holds the work counters of one scoring request.
+type ScoreWork struct {
+	Checked  int
+	Matched  int
+	TileLoad time.Duration
+	Match    time.Duration
+}
+
+// LogScoreStats logs the work one scoring request did, tagged with the request
 // id so it can be joined to that request's "http done" line. extra carries
 // handler-specific key/value pairs (e.g. the route fingerprint).
-func logScoreStats(msg string, r *http.Request, tiles, cached, pending, failed int, sr scoreResult, ensure, score time.Duration, extra ...any) {
+func LogScoreStats(msg string, r *http.Request, tiles, cached, pending, failed int, work ScoreWork, ensure, score time.Duration, extra ...any) {
 	attrs := append([]any{"id", requestIDFrom(r.Context())}, extra...)
 	attrs = append(attrs,
 		"tiles", tiles,
 		"cached_tiles", cached,
 		"pending_tiles", pending,
 		"failed_tiles", failed,
-		"segments_checked", sr.Checked,
-		"segments_matched", sr.Matched,
+		"segments_checked", work.Checked,
+		"segments_matched", work.Matched,
 		"ensure_ms", ensure.Milliseconds(),
 		"score_ms", score.Milliseconds(),
-		"tile_load_ms", sr.TileLoad.Milliseconds(),
-		"match_ms", sr.Match.Milliseconds(),
+		"tile_load_ms", work.TileLoad.Milliseconds(),
+		"match_ms", work.Match.Milliseconds(),
 		"client_gone", r.Context().Err() != nil,
 	)
 	slog.Info(msg, attrs...)
@@ -186,11 +194,11 @@ func (w *statusWriter) statusOrDefault() int {
 	return w.status
 }
 
-// loggingMiddleware logs the start and completion of every request and gives
+// LoggingMiddleware logs the start and completion of every request and gives
 // each an id (also carried in the request context, so handler log lines can be
 // joined to these). The completion line carries status, duration, and whether
 // the client had already gone away (client_gone=true means the work was wasted).
-func loggingMiddleware(next http.Handler) http.Handler {
+func LoggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestSeq.Add(1)
 		start := time.Now()

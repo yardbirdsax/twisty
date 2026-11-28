@@ -1,4 +1,4 @@
-package cli
+package diag
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 // CPU percentages below use 100 = one full core.
 const (
-	statsInterval         = 10 * time.Second
+	StatsInterval         = 10 * time.Second
 	statsLogCPUPercent    = 20  // heartbeat lines are logged at or above this, or while requests are in flight
 	unexplainedCPUPercent = 50  // at or above this with no request in flight is worth a warning
 	hotCPUPercent         = 150 // sustained at or above this triggers a capture
@@ -26,7 +26,7 @@ const (
 	cpuCaptureDuration    = 10 * time.Second
 )
 
-func defaultHotTracker() *hotTracker {
+func DefaultHotTracker() *hotTracker {
 	return &hotTracker{
 		threshold:   hotCPUPercent,
 		sustained:   hotSustainedIntervals,
@@ -181,11 +181,11 @@ func formatInflightCounts(entries []inflightEntry) string {
 	return strings.Join(parts, ", ")
 }
 
-// startStatsLogger logs process CPU, memory, goroutines and in-flight requests
+// StartStatsLogger logs process CPU, memory, goroutines and in-flight requests
 // every interval, and captures profiles into diagDir when CPU stays hot. A line
 // with a high cpu_pct and inflight=map[] would mean the CPU is being burned by
 // something other than a request.
-func startStatsLogger(ctx context.Context, interval time.Duration, diagDir string, hot *hotTracker) {
+func StartStatsLogger(ctx context.Context, interval time.Duration, diagDir string, hot *hotTracker) {
 	go func() {
 		cpu, err := processCPUTime()
 		if err != nil {
@@ -232,4 +232,3 @@ func startStatsLogger(ctx context.Context, interval time.Duration, diagDir strin
 		}
 	}()
 }
-

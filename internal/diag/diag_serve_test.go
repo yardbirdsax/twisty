@@ -1,4 +1,4 @@
-package cli
+package diag
 
 import (
 	"encoding/json"

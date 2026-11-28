@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/diag"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1352,7 +1353,7 @@ func TestLoggingMiddleware(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	wrapped := loggingMiddleware(inner)
+	wrapped := diag.LoggingMiddleware(inner)
 	req := httptest.NewRequest(http.MethodGet, "/some/path", nil)
 	w := httptest.NewRecorder()
 

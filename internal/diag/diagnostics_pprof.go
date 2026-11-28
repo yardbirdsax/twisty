@@ -1,4 +1,4 @@
-package cli
+package diag
 
 import (
 	"context"
@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-const defaultPprofAddr = "127.0.0.1:6060"
+const DefaultPprofAddr = "127.0.0.1:6060"
 
-// startPprof serves the Go pprof endpoints on a loopback address so a running
+// StartPprof serves the Go pprof endpoints on a loopback address so a running
 // process can be profiled without having planned for it:
 //
 //	go tool pprof http://127.0.0.1:6060/debug/pprof/profile?seconds=15
@@ -22,12 +22,12 @@ const defaultPprofAddr = "127.0.0.1:6060"
 // to a free loopback port rather than failing. addr "off" disables the server.
 // Non-loopback addresses are rejected: pprof exposes process internals.
 // It returns the address actually bound ("" when disabled) and a stop func.
-func startPprof(addr string, stderr io.Writer) (string, func(), error) {
+func StartPprof(addr string, stderr io.Writer) (string, func(), error) {
 	noop := func() {}
 	if addr == "off" {
 		return "", noop, nil
 	}
-	if err := requireLoopback(addr); err != nil {
+	if err := RequireLoopback(addr); err != nil {
 		return "", noop, err
 	}
 
@@ -60,7 +60,7 @@ func startPprof(addr string, stderr io.Writer) (string, func(), error) {
 	}, nil
 }
 
-func requireLoopback(addr string) error {
+func RequireLoopback(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return fmt.Errorf("invalid pprof address %q: %w", addr, err)

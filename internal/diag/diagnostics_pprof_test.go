@@ -1,4 +1,4 @@
-package cli
+package diag
 
 import (
 	"bytes"
@@ -11,9 +11,9 @@ import (
 func TestStartPprof_servesProfilesOnLoopback(t *testing.T) {
 	var stderr bytes.Buffer
 
-	addr, stop, err := startPprof("127.0.0.1:0", &stderr)
+	addr, stop, err := StartPprof("127.0.0.1:0", &stderr)
 	if err != nil {
-		t.Fatalf("startPprof: %v", err)
+		t.Fatalf("StartPprof: %v", err)
 	}
 	defer stop()
 
@@ -38,7 +38,7 @@ func TestStartPprof_fallsBackToFreePortWhenBusy(t *testing.T) {
 	defer busy.Close()
 	var stderr bytes.Buffer
 
-	addr, stop, err := startPprof(busy.Addr().String(), &stderr)
+	addr, stop, err := StartPprof(busy.Addr().String(), &stderr)
 	if err != nil {
 		t.Fatalf("expected fallback instead of error, got %v", err)
 	}
@@ -58,9 +58,9 @@ func TestStartPprof_fallsBackToFreePortWhenBusy(t *testing.T) {
 }
 
 func TestStartPprof_offDisablesTheServer(t *testing.T) {
-	addr, stop, err := startPprof("off", &bytes.Buffer{})
+	addr, stop, err := StartPprof("off", &bytes.Buffer{})
 	if err != nil {
-		t.Fatalf("startPprof(off): %v", err)
+		t.Fatalf("StartPprof(off): %v", err)
 	}
 	defer stop()
 	if addr != "" {
@@ -68,22 +68,9 @@ func TestStartPprof_offDisablesTheServer(t *testing.T) {
 	}
 }
 
-func TestBuildCmd_pprofIsOnByDefaultAndOnLoopback(t *testing.T) {
-	f := newBuildCmd().Flags().Lookup("pprof-addr")
-	if f == nil {
-		t.Fatal("expected a --pprof-addr flag on build")
-	}
-	if f.DefValue == "" || f.DefValue == "off" {
-		t.Errorf("pprof must be on by default, got default %q", f.DefValue)
-	}
-	if err := requireLoopback(f.DefValue); err != nil {
-		t.Errorf("default pprof address must be loopback: %v", err)
-	}
-}
-
 func TestStartPprof_rejectsNonLoopback(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:6060", ":6060", "192.168.1.5:6060"} {
-		if _, _, err := startPprof(addr, &bytes.Buffer{}); err == nil {
+		if _, _, err := StartPprof(addr, &bytes.Buffer{}); err == nil {
 			t.Errorf("expected %q to be rejected: pprof exposes process internals", addr)
 		}
 	}

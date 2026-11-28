@@ -1,4 +1,4 @@
-package cli
+package diag
 
 import (
 	"encoding/json"
@@ -9,7 +9,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/yardbirdsax/twisty/diag"
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/quality"
 )
@@ -130,8 +129,8 @@ loadSegments();
 </body>
 </html>`
 
-func diagServe(cacheDir string, port int) error {
-	cfg := diag.DefaultCacheConfig()
+func Serve(cacheDir string, port int) error {
+	cfg := DefaultCacheConfig()
 	if cacheDir != "" {
 		cfg.OverpassDir = cacheDir
 	}
@@ -140,7 +139,7 @@ func diagServe(cacheDir string, port int) error {
 		return fmt.Errorf("cache directory does not exist: %s", cfg.OverpassDir)
 	}
 
-	tiles, err := diag.AllCachedTiles(cfg)
+	tiles, err := AllCachedTiles(cfg)
 	if err != nil {
 		return fmt.Errorf("reading cache: %w", err)
 	}
@@ -150,7 +149,7 @@ func diagServe(cacheDir string, port int) error {
 
 	fmt.Fprintf(os.Stderr, "Running scoring pipeline over %d tiles...\n", len(tiles))
 	t0 := time.Now()
-	result, err := diag.SimulatePipelineFull(tiles, cfg, diag.SimulatePipelineOptions{})
+	result, err := SimulatePipelineFull(tiles, cfg, SimulatePipelineOptions{})
 	if err != nil {
 		return fmt.Errorf("running pipeline: %w", err)
 	}

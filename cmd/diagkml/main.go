@@ -4,9 +4,9 @@
 //
 // Usage:
 //
-//	go run ./diag/cmd/diagkml -ref "PA 901" -out roads.kml
-//	go run ./diag/cmd/diagkml -ref "PA 901" -radius 15 -center "40.6906,-76.2622" -out roads.kml
-//	go run ./diag/cmd/diagkml -name "Sunbury Road" -out roads.kml
+//	go run ./cmd/diagkml -ref "PA 901" -out roads.kml
+//	go run ./cmd/diagkml -ref "PA 901" -radius 15 -center "40.6906,-76.2622" -out roads.kml
+//	go run ./cmd/diagkml -name "Sunbury Road" -out roads.kml
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yardbirdsax/twisty/diag"
+	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/quality"
 )
 

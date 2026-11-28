@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"github.com/yardbirdsax/twisty/internal/diag"
 	"io"
 	"log/slog"
 	"math"
@@ -60,7 +61,7 @@ func execBuild(p buildParams) error {
 		})))
 	}
 
-	_, stopPprof, err := startPprof(p.pprofAddr, os.Stderr)
+	_, stopPprof, err := diag.StartPprof(p.pprofAddr, os.Stderr)
 	if err != nil {
 		return err
 	}
@@ -72,7 +73,7 @@ func execBuild(p buildParams) error {
 	}
 	statsCtx, stopStats := context.WithCancel(context.Background())
 	defer stopStats()
-	startStatsLogger(statsCtx, statsInterval, diagDir, defaultHotTracker())
+	diag.StartStatsLogger(statsCtx, diag.StatsInterval, diagDir, diag.DefaultHotTracker())
 
 	center, err := geocode.Resolve(p.address, "Center")
 	if err != nil {
@@ -128,7 +129,7 @@ func execBuild(p buildParams) error {
 	if h := probeRouting(p.valhallaURL, center); !h.OK {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", h.Message)
 	}
-	return http.Serve(ln, loggingMiddleware(mux))
+	return http.Serve(ln, diag.LoggingMiddleware(mux))
 }
 
 type buildServer struct {
@@ -548,8 +549,8 @@ func (s *buildServer) handleViewportScore(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 
-	logScoreStats("viewport score stats", r, len(tiles), len(status.Cached), len(status.Pending), len(status.Failed),
-		sr, ensureDur, scoreDur)
+	diag.LogScoreStats("viewport score stats", r, len(tiles), len(status.Cached), len(status.Pending), len(status.Failed),
+		diag.ScoreWork{Checked: sr.Checked, Matched: sr.Matched, TileLoad: sr.TileLoad, Match: sr.Match}, ensureDur, scoreDur)
 }
 
 func (s *buildServer) handleRefreshViewport(w http.ResponseWriter, r *http.Request) {
@@ -591,8 +592,8 @@ func (s *buildServer) handleScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hash := pointsHash(req.Points)
-	noteInflight(r.Context(), fmt.Sprintf("points=%d points_hash=%s", len(req.Points), hash))
+	hash := diag.PointsHash(req.Points)
+	diag.NoteInflight(r.Context(), fmt.Sprintf("points=%d points_hash=%s", len(req.Points), hash))
 	tiles := tilesForPolyline(req.Points, s.tileSize)
 
 	ensureStart := time.Now()
@@ -611,8 +612,8 @@ func (s *buildServer) handleScore(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
 
-	logScoreStats("score stats", r, len(tiles), len(status.Cached), len(status.Pending), len(status.Failed),
-		sr, ensureDur, scoreDur, "points", len(req.Points), "points_hash", hash)
+	diag.LogScoreStats("score stats", r, len(tiles), len(status.Cached), len(status.Pending), len(status.Failed),
+		diag.ScoreWork{Checked: sr.Checked, Matched: sr.Matched, TileLoad: sr.TileLoad, Match: sr.Match}, ensureDur, scoreDur, "points", len(req.Points), "points_hash", hash)
 }
 
 // routeMatchThresholdM is how close a ScoredSegment must be to the route to count toward its score.
@@ -1165,7 +1166,7 @@ func newBuildCmd() *cobra.Command {
 	f.StringVar(&p.fetchDelay, "fetch-delay", "", "Delay between tile fetches (e.g. 500ms, 2s); default 1s")
 	f.BoolVar(&p.verbose, "v", false, "Enable verbose logging to stderr")
 	f.StringVar(&p.valhallaURL, "valhalla-url", route.ValhallaBaseURL, "Valhalla routing API URL")
-	f.StringVar(&p.pprofAddr, "pprof-addr", defaultPprofAddr, `Loopback address for the pprof server; "off" disables it`)
+	f.StringVar(&p.pprofAddr, "pprof-addr", diag.DefaultPprofAddr, `Loopback address for the pprof server; "off" disables it`)
 	f.StringVar(&p.diagDir, "diag-dir", "", "Directory for automatic high-CPU captures (default: ~/.twisty/diag/)")
 	return cmd
 }

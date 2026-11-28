@@ -2,6 +2,7 @@ package cli
 
 import (
 	"github.com/spf13/cobra"
+	"github.com/yardbirdsax/twisty/internal/diag"
 )
 
 func newDiagCmd() *cobra.Command {
@@ -21,7 +22,7 @@ func newDiagServeCmd() *cobra.Command {
 		Use:   "serve",
 		Short: "Serve an interactive map of scored segments from the cache",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return diagServe(cacheDir, port)
+			return diag.Serve(cacheDir, port)
 		},
 	}
 	cmd.Flags().StringVar(&cacheDir, "cache-dir", "", "Overpass cache directory (default ~/.twisty/cache/overpass/)")
