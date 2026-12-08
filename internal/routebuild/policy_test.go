@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,15 +16,15 @@ import (
 	"github.com/yardbirdsax/twisty/internal/hostedauth"
 )
 
-// TestHostedPolicyCoversEveryRoute fails when a pattern is registered on the
-// build mux without an explicit rule in hostedPolicy (default deny), or when a
-// rule names a route that no longer exists.
-func TestHostedPolicyCoversEveryRoute(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), "server.go", nil, 0)
+// muxPatterns returns the string-literal pattern of every mux.Handle or
+// HandleFunc call in src (a file name or source text).
+func muxPatterns(t *testing.T, name string, src any) map[string]bool {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registered := map[string]bool{}
+	out := map[string]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok || len(call.Args) == 0 {
@@ -35,16 +36,18 @@ func TestHostedPolicyCoversEveryRoute(t *testing.T) {
 		}
 		lit, ok := call.Args[0].(*ast.BasicLit)
 		if !ok {
-			t.Errorf("mux pattern at %v must be a string literal", call.Pos())
+			t.Errorf("%s: mux pattern at %v must be a string literal", name, call.Pos())
 			return true
 		}
 		p, _ := strconv.Unquote(lit.Value)
-		registered[p] = true
+		out[p] = true
 		return true
 	})
-	if len(registered) == 0 {
-		t.Fatal("found no mux registrations; the scan is broken")
-	}
+	return out
+}
+
+// unruledRoutes returns the patterns in registered that hostedPolicy lacks.
+func unruledRoutes(registered map[string]bool) []string {
 	var missing []string
 	for p := range registered {
 		if hostedPolicy[p] == hostedauth.RuleDeny {
@@ -52,10 +55,35 @@ func TestHostedPolicyCoversEveryRoute(t *testing.T) {
 		}
 	}
 	sort.Strings(missing)
-	if len(missing) > 0 {
+	return missing
+}
+
+// TestHostedPolicyCoversEveryRoute fails when a pattern is registered on a mux
+// anywhere in this package (every non-test file, so server.go and policy.go
+// alike) without an explicit rule in hostedPolicy, or when a rule names a
+// route that no longer exists.
+func TestHostedPolicyCoversEveryRoute(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		for p := range muxPatterns(t, file, nil) {
+			registered[p] = true
+		}
+	}
+	if len(registered) == 0 {
+		t.Fatal("found no mux registrations; the scan is broken")
+	}
+	if missing := unruledRoutes(registered); len(missing) > 0 {
 		t.Errorf("routes with no rule in hostedPolicy: %v", missing)
 	}
 	for p := range hostedPolicy {
+		// Auth routes are mounted by hostedauth.Handler.Register, not here.
 		if _, auth := hostedauth.AuthRoutes[p]; !registered[p] && !auth {
 			t.Errorf("hostedPolicy has a rule for unregistered route %q", p)
 		}
@@ -64,6 +92,21 @@ func TestHostedPolicyCoversEveryRoute(t *testing.T) {
 		if hostedPolicy[p] != r {
 			t.Errorf("auth route %q lost its rule", p)
 		}
+	}
+}
+
+// TestCoverageScanSeesUnruledRoute proves the scan flags a route added in a
+// hostedMux-style function (policy.go) with no policy entry.
+func TestCoverageScanSeesUnruledRoute(t *testing.T) {
+	src := `package routebuild
+func (s *buildServer) hostedMux() {
+	mux := s.newMux()
+	mux.HandleFunc("/api/unruled", nil)
+	mux.HandleFunc("GET /login", nil)
+}`
+	got := unruledRoutes(muxPatterns(t, "policy.go", src))
+	if len(got) != 1 || got[0] != "/api/unruled" {
+		t.Errorf("unruled = %v, want [/api/unruled]", got)
 	}
 }
 
