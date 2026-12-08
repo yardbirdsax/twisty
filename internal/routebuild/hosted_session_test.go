@@ -49,7 +49,7 @@ func TestEditorPageSaysWhetherItIsHosted(t *testing.T) {
 	hosted := &buildServer{}
 	hosted.hostedHandler(testHostedAuth(t), nil)
 	rec = httptest.NewRecorder()
-	hosted.handleIndex(rec, httptest.NewRequest("GET", "/", nil))
+	hosted.handleConfigJS(rec, httptest.NewRequest("GET", "/static/config.js", nil))
 	if !strings.Contains(rec.Body.String(), "hosted:true") {
 		t.Fatal("hosted page should set hosted:true in TWISTY_CONFIG")
 	}

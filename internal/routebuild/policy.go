@@ -10,6 +10,8 @@ import (
 // mode. A route missing here is denied, and the coverage test fails.
 var hostedPolicy = hostedauth.Policy{
 	"/":                     hostedauth.RuleSession,
+	"/static/":              hostedauth.RuleSession,
+	"/static/config.js":     hostedauth.RuleSession,
 	"GET /api/session":      hostedauth.RuleSession,
 	"/api/route-leg":        hostedauth.RuleSession,
 	"/api/score":            hostedauth.RuleSession,

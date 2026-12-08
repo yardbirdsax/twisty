@@ -302,7 +302,9 @@ func TestE2ESignedOutSurface(t *testing.T) {
 			continue
 		}
 		var rec reply
-		if method == "GET" {
+		if method == "GET" && strings.HasPrefix(path, "/static/") {
+			rec = b.api(path) // scripts are fetched without an HTML Accept header
+		} else if method == "GET" {
 			rec = b.get(path)
 		} else {
 			rec = b.do(method, path, sameOrigin(), "{}")
@@ -366,8 +368,20 @@ func TestE2EHappyPath(t *testing.T) {
 	}
 
 	page := b.get("/")
-	if page.StatusCode != http.StatusOK || !strings.Contains(page.body, "hosted:true") {
+	if page.StatusCode != http.StatusOK || !strings.Contains(page.body, "/static/config.js") {
 		t.Fatalf("GET /: %d, want the hosted editor", page.StatusCode)
+	}
+	if cfg := b.api("/static/config.js"); cfg.StatusCode != http.StatusOK || !strings.Contains(cfg.body, "hosted:true") {
+		t.Fatalf("GET /static/config.js: %d %q, want hosted config", cfg.StatusCode, cfg.body)
+	}
+	if page.Header.Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
+		t.Errorf("Referrer-Policy = %q", page.Header.Get("Referrer-Policy"))
+	}
+	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self';") || strings.Contains(csp, "unpkg") {
+		t.Errorf("CSP = %q, want script-src 'self' and no third-party host", csp)
+	}
+	if strings.Contains(page.body, "unpkg.com") || strings.Contains(page.body, "<script>") {
+		t.Error("hosted page loads a third-party or inline script")
 	}
 	for h, want := range map[string]string{"Cache-Control": "no-store", "X-Frame-Options": "DENY"} {
 		if page.Header.Get(h) != want {
