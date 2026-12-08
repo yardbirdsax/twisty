@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["publicUrl", "existingSecret", "oidc"],
+  "properties": {
+    "publicUrl": { "type": "string", "pattern": "^https://[^/]+$" },
+    "existingSecret": { "type": "string", "minLength": 1 },
+    "address": { "type": "string", "minLength": 1 },
+    "oidc": {
+      "type": "object",
+      "required": ["clientId"],
+      "properties": {
+        "issuer": { "type": "string" },
+        "clientId": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "host": { "type": "string" }
+      },
+      "if": { "properties": { "enabled": { "const": true } } },
+      "then": { "required": ["host"], "properties": { "host": { "minLength": 1 } } }
+    }
+  }
+}

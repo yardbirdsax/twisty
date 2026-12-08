@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  # The SSE broker and tile cache are in memory: never scale past one.
+  replicas: 1
+  strategy:
+    type: {{ ternary "Recreate" "RollingUpdate" .Values.persistence.enabled }}
+  selector:
+    matchLabels:
+      {{- include "twisty.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "twisty.labels" . | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: twisty
+          image: {{ include "twisty.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - build
+            - --hosted
+            - --listen=:8080
+            - --admin-addr=127.0.0.1:8081
+            - --probe-addr=:8082
+            - --cache-dir=/data/cache
+            - --diag-dir=/data/diag
+            - --address={{ .Values.address }}
+            - --public-url={{ .Values.publicUrl }}
+            - --oidc-client-id={{ .Values.oidc.clientId }}
+            - --invites=/etc/twisty/invites.toml
+            {{- with .Values.oidc.issuer }}
+            - --oidc-issuer={{ . }}
+            {{- end }}
+            {{- with .Values.valhallaUrl }}
+            - --valhalla-url={{ . }}
+            {{- end }}
+            {{- with .Values.overpassUrl }}
+            - --overpass-url={{ . }}
+            {{- end }}
+          env:
+            - name: TWISTY_OIDC_CLIENT_SECRET_FILE
+              value: /etc/twisty/oidc-client-secret
+            - name: TWISTY_OIDC_COOKIE_KEY_FILE
+              value: /etc/twisty/oidc-cookie-key
+            - name: TWISTY_OIDC_ACCOUNT_KEY_FILE
+              value: /etc/twisty/oidc-account-key
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: probe
+              containerPort: 8082
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: probe
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probe
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /etc/twisty
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ .Values.existingSecret }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

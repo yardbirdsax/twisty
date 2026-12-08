@@ -1,0 +1,18 @@
+{{- if .Values.networkPolicy.enabled }}
+# Ingress only to the public and probe ports; the admin listener is loopback.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "twisty.selector" . | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - port: 8080
+        - port: 8082
+{{- end }}
