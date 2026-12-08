@@ -24,6 +24,7 @@ type hostedRuntime struct {
 	allowlist *hostedauth.Allowlist
 	listen    string
 	admin     string
+	probe     string
 }
 
 // hostedFlagsSet reports whether any hosted-only setting is present. Setting
@@ -32,13 +33,13 @@ type hostedRuntime struct {
 func (p Params) hostedFlagsSet() bool {
 	return p.PublicURL != "" || p.OIDCIssuer != "" || p.OIDCClientID != "" ||
 		p.OIDCClientSecret != "" || p.CookieKey != "" || p.AccountKey != "" || p.InvitesPath != "" ||
-		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.Debug
+		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.ProbeAddr != "" || p.Debug
 }
 
 // validateHosted names every missing or invalid hosted setting at once.
 func (p Params) validateHosted() error {
 	if !p.Hosted {
-		return errors.New("hosted settings (--public-url, --oidc-*, --invites, --listen, --admin-addr, --allow-public-admin, --session-lifetime, --debug) require --hosted")
+		return errors.New("hosted settings (--public-url, --oidc-*, --invites, --listen, --admin-addr, --allow-public-admin, --probe-addr, --session-lifetime, --debug) require --hosted")
 	}
 	var missing []string
 	for _, f := range []struct{ flag, val string }{
@@ -68,6 +69,14 @@ func (p Params) validateHosted() error {
 	}
 	if p.ListenAddr == p.AdminAddr {
 		return errors.New("--listen and --admin-addr must differ: the admin listener must not share the public one")
+	}
+	if p.ProbeAddr != "" {
+		if _, _, err := net.SplitHostPort(p.ProbeAddr); err != nil {
+			return fmt.Errorf("invalid probe address %q: %w", p.ProbeAddr, err)
+		}
+		if p.ProbeAddr == p.ListenAddr || p.ProbeAddr == p.AdminAddr {
+			return errors.New("--probe-addr must differ from --listen and --admin-addr")
+		}
 	}
 	// pprof and tile debugging have no authentication, so the admin listener
 	// stays on loopback unless the operator opts in explicitly.
@@ -119,7 +128,7 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &hostedRuntime{auth: h, allowlist: al, listen: p.ListenAddr, admin: p.AdminAddr}, nil
+	return &hostedRuntime{auth: h, allowlist: al, listen: p.ListenAddr, admin: p.AdminAddr, probe: p.ProbeAddr}, nil
 }
 
 // adminHandler serves the routes that must never be public: the load-balancer
@@ -200,6 +209,15 @@ func (h *hostedRuntime) serve(ctx context.Context, srv *buildServer, center geoc
 		pub.Close()
 		return fmt.Errorf("cannot listen on admin address %s: %w", h.admin, err)
 	}
+	var probeLn net.Listener
+	if h.probe != "" {
+		if probeLn, err = net.Listen("tcp", h.probe); err != nil {
+			pub.Close()
+			adm.Close()
+			return fmt.Errorf("cannot listen on probe address %s: %w", h.probe, err)
+		}
+		fmt.Fprintf(os.Stderr, "Hosted mode: probe listener on %s\n", probeLn.Addr())
+	}
 	fmt.Fprintf(os.Stderr, "Map centered on %s (%.5f, %.5f)\n", center.DisplayName, center.Lat, center.Lon)
 	fmt.Fprintf(os.Stderr, "Hosted mode: public listener on %s, admin listener on %s\n", pub.Addr(), adm.Addr())
 
@@ -208,13 +226,21 @@ func (h *hostedRuntime) serve(ctx context.Context, srv *buildServer, center geoc
 	publicSrv.RegisterOnShutdown(func() { close(srv.shutdown) })
 	adminSrv := &http.Server{Handler: srv.adminHandler(), ReadHeaderTimeout: readHeaderTimeout}
 
-	errc := make(chan error, 2)
+	errc := make(chan error, 3)
 	go func() { errc <- publicSrv.Serve(pub) }()
 	go func() { errc <- adminSrv.Serve(adm) }()
+	var probeSrv *http.Server
+	if probeLn != nil {
+		probeSrv = &http.Server{Handler: h.probeHandler(srv), ReadHeaderTimeout: readHeaderTimeout}
+		go func() { errc <- probeSrv.Serve(probeLn) }()
+	}
 	select {
 	case err = <-errc:
 		publicSrv.Close()
 		adminSrv.Close()
+		if probeSrv != nil {
+			probeSrv.Close()
+		}
 		return err
 	case <-ctx.Done():
 	}
@@ -225,6 +251,11 @@ func (h *hostedRuntime) serve(ctx context.Context, srv *buildServer, center geoc
 	err = publicSrv.Shutdown(drain)
 	if aerr := adminSrv.Shutdown(drain); err == nil {
 		err = aerr
+	}
+	if probeSrv != nil {
+		if perr := probeSrv.Shutdown(drain); err == nil {
+			err = perr
+		}
 	}
 	return err
 }

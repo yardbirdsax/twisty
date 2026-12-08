@@ -202,6 +202,9 @@ func (a *Allowlist) reloadIfChanged() {
 }
 
 // Epoch is the current revocation epoch; plug into Config.Epoch.
+// Len reports how many entries the current snapshot holds.
+func (a *Allowlist) Len() int { return a.cur.Load().count }
+
 func (a *Allowlist) Epoch() int64 { return a.cur.Load().epoch }
 
 func (a *Allowlist) lookup(sub, email string) (Invite, bool) {
