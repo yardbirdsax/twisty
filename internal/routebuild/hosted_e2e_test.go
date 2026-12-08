@@ -389,8 +389,8 @@ func TestE2EHappyPath(t *testing.T) {
 		t.Errorf("/api/session leaks the raw identity: %s", sess.body)
 	}
 
-	if rec := b.api("/api/tiles?min_lat=0&min_lon=0&max_lat=0.1&max_lon=0.1"); rec.StatusCode == http.StatusUnauthorized || rec.StatusCode == http.StatusFound {
-		t.Errorf("/api/tiles signed in: %d, want the handler's answer", rec.StatusCode)
+	if rec := b.api("/api/tiles?bbox=0,0,0.1,0.1"); rec.StatusCode != http.StatusNoContent {
+		t.Errorf("/api/tiles signed in: %d, want 204", rec.StatusCode)
 	}
 
 	exp := b.post("/api/export", `{"format":"gpx","waypoints":[{"lat":1,"lon":2}],"legs":[{"points":[[1,2],[1.1,2.1]]}]}`)
