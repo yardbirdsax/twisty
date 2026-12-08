@@ -153,6 +153,27 @@ func (h *Handler) Validate(r *http.Request) (Session, error) {
 	return s, nil
 }
 
+// AccountID returns the session's opaque account id, HMAC(key, iss|sub). It is
+// stable for an account across sessions and never reveals the raw subject.
+func (h *Handler) AccountID(s Session) string {
+	return h.keys.accountID(h.cfg.Provider.Issuer, s.Sub)
+}
+
+// Account answers GET /api/session with the signed-in account's opaque id. A
+// session that is missing, expired, revoked or no longer allowed gets a bare
+// 401, so the editor can end its session.
+func (h *Handler) Account(w http.ResponseWriter, r *http.Request) {
+	s, err := h.Validate(r)
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		AccountID string `json:"account_id"`
+	}{h.AccountID(s)})
+}
+
 // Login starts the authorization code flow with PKCE.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	d, err := h.issuer.discovery(r.Context())

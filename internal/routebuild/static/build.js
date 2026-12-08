@@ -14,6 +14,12 @@ var gapLines = []; // dashed warning lines, each { leg: index into legs, layer }
 var scorePollTimer = null;
 var scorePerKmMax = window.TWISTY_CONFIG.scorePerKmMax;
 var statusManager = createStatusManager(document.getElementById('fetch-status'));
+// hostedMode is true when the page is served behind sign-in. Local
+// `twisty build` has no session and behaves exactly as before.
+var hostedMode = !!window.TWISTY_CONFIG.hosted;
+// sessionEnded is set once the session is over. From then on nothing is saved
+// to the stored draft and no route is shown.
+var sessionEnded = false;
 
 var labelCache = {};
 var activeSlotIndex = -1;
@@ -354,7 +360,7 @@ function startEditWaypoint(row, index, labelEl) {
 function commitWaypointEdit(index, query, row, input, labelEl) {
   input.disabled = true;
   showWpError('');
-  fetch('/api/geocode?q=' + encodeURIComponent(query))
+  authFetch('/api/geocode?q=' + encodeURIComponent(query))
     .then(function(r) {
       if (r.status === 404) throw new Error('Address not found');
       if (!r.ok) throw new Error('Geocoding error');
@@ -422,7 +428,7 @@ function centerOnAddress(lat, lon) {
 function commitAddWaypoint(query, addRow, input) {
   input.disabled = true;
   showWpError('');
-  fetch('/api/geocode?q=' + encodeURIComponent(query))
+  authFetch('/api/geocode?q=' + encodeURIComponent(query))
     .then(function(r) {
       if (r.status === 404) throw new Error('Address not found');
       if (!r.ok) throw new Error('Geocoding error');
@@ -490,7 +496,7 @@ function startInsertWaypoint(insertIndex) {
 function commitInsertWaypoint(insertIndex, query, placeholderRow, input) {
   input.disabled = true;
   showWpError('');
-  fetch('/api/geocode?q=' + encodeURIComponent(query))
+  authFetch('/api/geocode?q=' + encodeURIComponent(query))
     .then(function(r) {
       if (r.status === 404) throw new Error('Address not found');
       if (!r.ok) throw new Error('Geocoding error');
@@ -532,7 +538,7 @@ function reverseGeocodeUnlabeled() {
     if (gen !== reverseGeocodeGeneration) return;
     var wp = unlabeled[i];
     var key = labelKey(wp);
-    fetch('/api/reverse-geocode?lat=' + wp[0] + '&lon=' + wp[1])
+    authFetch('/api/reverse-geocode?lat=' + wp[0] + '&lon=' + wp[1])
       .then(function(r) { return r.json(); })
       .then(function(data) {
         if (gen !== reverseGeocodeGeneration) return;
@@ -669,7 +675,7 @@ function routeStep() {
     routeDone++;
   }
 
-  fetch('/api/route-leg', {
+  authFetch('/api/route-leg', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify({ from: { lat: from[0], lon: from[1] }, to: { lat: to[0], lon: to[1] } })
@@ -889,7 +895,7 @@ function loadVisibleSegments() {
 
   if (mode === OVERLAY_ROADS) {
     statusManager.set('roads', '⏳ Loading roads...', false);
-    fetch('/api/road-segments?bbox=' + bbox)
+    authFetch('/api/road-segments?bbox=' + bbox)
       .then(function(r) { return r.json(); })
       .then(function(data) {
         console.log('[twisty] road-segments response: gen=' + gen + ' features=' + (data.features ? data.features.length : 0) + ' pending=' + data.pending_tiles + ' failed=' + data.failed_tiles);
@@ -909,7 +915,7 @@ function loadVisibleSegments() {
       });
   } else {
     statusManager.set('roads', '⏳ Loading roads...', false);
-    fetch('/api/segments?bbox=' + bbox)
+    authFetch('/api/segments?bbox=' + bbox)
       .then(function(r) { return r.json(); })
       .then(function(data) {
         console.log('[twisty] segments response: gen=' + gen + ' features=' + (data.features ? data.features.length : 0) + ' pending=' + data.pending_tiles + ' failed=' + data.failed_tiles);
@@ -943,6 +949,7 @@ map.on('moveend zoomend', function() {
 loadVisibleSegments();
 
 function saveState() {
+  if (sessionEnded) return;
   try {
     var center = map.getCenter();
     var state = {
@@ -978,6 +985,12 @@ function connectSSE() {
       console.log('[twisty] SSE push: gen=' + gen + ' features=' + (d.features ? d.features.length : 0));
       mergeFeatures(d.features, gen, mode, layer, seen);
     } catch(err) {}
+  };
+  // A browser cannot see why an event stream closed. The server closes it when
+  // the session ends, and then the browser reconnects and gets a 401 it cannot
+  // read, so ask the server whether the session is still there.
+  evtSource.onerror = function() {
+    if (hostedMode) authFetch('/api/session').catch(function() {});
   };
 }
 
@@ -1148,6 +1161,7 @@ function applyRouteState(state) {
 
 loadPrefs();
 restoreState();
+if (hostedMode) document.getElementById('btn-signout').hidden = false;
 
 function markerColor(index, total) {
   if (index === 0) return '#16a34a';
@@ -1235,7 +1249,7 @@ function requestScore() {
 
   var gen = scoreGeneration;
 
-  fetch('/api/score', {
+  authFetch('/api/score', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify({ points: allPoints })
@@ -1269,7 +1283,7 @@ function requestScore() {
 }
 
 function pollViewportScore(payload) {
-  fetch('/api/score/viewport', {
+  authFetch('/api/score/viewport', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify(payload)
@@ -1306,7 +1320,7 @@ function requestViewportScore() {
 
   statusManager.set('scoring', '⏳ Refreshing viewport...', false);
 
-  fetch('/api/refresh-viewport', {
+  authFetch('/api/refresh-viewport', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify(payload)
@@ -1373,7 +1387,9 @@ function removeLastWaypoint() {
   removeWaypoint(waypoints.length - 1);
 }
 
-function clearRoute() {
+// resetRouteView drops the route from memory and the page. It leaves the
+// stored draft alone; clearRoute() also deletes that.
+function resetRouteView() {
   reverseGeocodeGeneration++;
   scoreGeneration++;
   legPolylines.forEach(function(p) { map.removeLayer(p); });
@@ -1384,10 +1400,47 @@ function clearRoute() {
   waypoints = [];
   legs = [];
   labelCache = {};
-  localStorage.removeItem('twisty-build-state');
   updateStats();
-  requestScore();
   renderWaypointList();
+}
+
+function clearRoute() {
+  resetRouteView();
+  localStorage.removeItem('twisty-build-state');
+  requestScore();
+}
+
+// authFetch is fetch for every API call. In hosted mode a 401 means the session
+// has ended (expiry, logout elsewhere or revocation), so the editor ends it.
+function authFetch(url, options) {
+  return fetch(url, options).then(function(resp) {
+    if (hostedMode && resp.status === 401) endSession();
+    return resp;
+  });
+}
+
+// leaveEditor drops the rendered route and stops the live stream. The stored
+// draft stays, so it comes back at the next sign-in.
+function leaveEditor() {
+  if (sessionEnded) return;
+  sessionEnded = true;
+  resetRouteView();
+  if (evtSource) { evtSource.close(); evtSource = null; }
+}
+
+function endSession() {
+  if (sessionEnded) return;
+  leaveEditor();
+  window.location.replace('/login');
+}
+
+// signOut ends the session on the server first, then goes to the sign-in page.
+function signOut() {
+  if (!hostedMode || sessionEnded) return;
+  leaveEditor();
+  fetch('/auth/logout', { method: 'POST', headers: { 'X-Twisty-CSRF': '1' } })
+    .catch(function() {})
+    .then(function() { window.location.replace('/login'); });
 }
 
 function saveRoute() {
@@ -1503,7 +1556,7 @@ function exportRoute(format) {
     return { lat: wp[0], lon: wp[1] };
   });
 
-  fetch('/api/export', {
+  authFetch('/api/export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify({ format: format, waypoints: exportWaypoints, legs: exportLegs })
@@ -1537,7 +1590,7 @@ function showRoutingBanner(message) {
 }
 
 function checkRoutingHealth() {
-  fetch('/api/health')
+  authFetch('/api/health')
     .then(function(r) { return r.json(); })
     .then(function(data) {
       if (data && data.routing && data.routing.ok === false) {

@@ -10,6 +10,7 @@ import (
 // mode. A route missing here is denied, and the coverage test fails.
 var hostedPolicy = hostedauth.Policy{
 	"/":                     hostedauth.RuleSession,
+	"GET /api/session":      hostedauth.RuleSession,
 	"/api/route-leg":        hostedauth.RuleSession,
 	"/api/score":            hostedauth.RuleSession,
 	"/api/score/viewport":   hostedauth.RuleSession,
@@ -31,16 +32,20 @@ var hostedPolicy = hostedauth.Policy{
 func (s *buildServer) hostedMux(h *hostedauth.Handler) *http.ServeMux {
 	mux := s.newMux()
 	mux.HandleFunc("GET /login", hostedauth.LoginPage) // literal: the coverage test scans for it
+	mux.HandleFunc("GET /api/session", h.Account)      // literal: the coverage test scans for it
 	h.Register(mux)
 	return mux
 }
 
-// hostedHandler is the guarded handler served on the public listener.
+// hostedHandler is the guarded handler served on the public listener. It also
+// marks the editor page as hosted, so it shows sign-out and ends its session
+// on a 401.
 func (s *buildServer) hostedHandler(h *hostedauth.Handler, role func(hostedauth.Session) string) http.Handler {
 	// Open segment streams re-validate the session (expiry, allowlist, epoch).
 	s.sessionCheck = func(r *http.Request) error {
 		_, err := h.Validate(r)
 		return err
 	}
+	s.hosted = true
 	return h.Guard(s.hostedMux(h), hostedPolicy, role)
 }

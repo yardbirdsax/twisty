@@ -184,6 +184,7 @@ type buildServer struct {
 	nominatimBase string // override for tests; empty means use production Nominatim
 	tileReady     chan quality.Tile
 	broker        *sseBroker
+	hosted        bool // set by hostedHandler; tells the editor page it is served behind sign-in
 
 	// sessionCheck is set only in hosted mode. It returns an error once the
 	// caller's session has ended, and an open segments stream calls it every
@@ -300,8 +301,8 @@ func (s *buildServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 		debugSnippet = buildHTMLDebugSnippet
 	}
 	configScript := fmt.Sprintf(
-		"<script>window.TWISTY_CONFIG={lat:%.6f,lon:%.6f,scorePerKmMax:%g,scoreMax:%g};</script>",
-		s.center.Lat, s.center.Lon, quality.DefaultMaxCurvaturePerKm, quality.DefaultMaxCurvature,
+		"<script>window.TWISTY_CONFIG={lat:%.6f,lon:%.6f,scorePerKmMax:%g,scoreMax:%g,hosted:%t};</script>",
+		s.center.Lat, s.center.Lon, quality.DefaultMaxCurvaturePerKm, quality.DefaultMaxCurvature, s.hosted,
 	)
 	html := fmt.Sprintf(buildHTML, debugSnippet, configScript, statusManagerJS, buildJS)
 	w.Write([]byte(html))
