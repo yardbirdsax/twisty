@@ -1027,9 +1027,10 @@ func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request)
 	json.NewEncoder(w).Encode(resp)
 }
 
-// streamRecheckDefault is how often an open segments stream re-checks its
-// session in hosted mode. The same tick sends an SSE comment heartbeat, so an
-// idle stream survives proxies that drop quiet connections.
+// streamRecheckDefault is the tick of an open segments stream in hosted mode.
+// Every tick sends an SSE comment heartbeat, so an idle stream survives
+// proxies that drop quiet connections; every second tick (40 s) also re-checks
+// the session.
 const streamRecheckDefault = 20 * time.Second
 
 func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Request) {
@@ -1048,11 +1049,12 @@ func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Reques
 	ch := s.broker.subscribe()
 	defer s.broker.unsubscribe(ch)
 
-	// Hosted mode only: re-check the session while the stream is open so
-	// expiry or revocation closes it (YOBR-44), and send a heartbeat on the
-	// same tick. Local mode leaves recheck nil,
-	// so that select case never fires.
+	// Hosted mode only: one ticker drives a heartbeat on every tick and a
+	// session re-check on every second tick, so expiry or revocation closes
+	// the stream (YOBR-44). Local mode leaves recheck nil, so that select
+	// case never fires.
 	var recheck <-chan time.Time
+	ticks := 0
 	if s.sessionCheck != nil {
 		interval := s.streamRecheck
 		if interval <= 0 {
@@ -1070,9 +1072,12 @@ func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Reques
 		case <-s.shutdown:
 			return
 		case <-recheck:
-			if err := s.sessionCheck(r); err != nil {
-				slog.Info("segments stream closed: session ended", "err", err)
-				return
+			ticks++
+			if ticks%2 == 0 {
+				if err := s.sessionCheck(r); err != nil {
+					slog.Info("segments stream closed: session ended", "err", err)
+					return
+				}
 			}
 			w.Write([]byte(": keepalive\n\n")) //nolint:errcheck
 			flusher.Flush()

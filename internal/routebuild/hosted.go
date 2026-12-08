@@ -142,27 +142,27 @@ func (s *buildServer) adminHandler() http.Handler {
 }
 
 // Timeouts for the public listener. The stream route is exempt from the
-// per-request deadlines (see limitRequests).
+// per-request write deadline (see limitRequests).
 const (
 	readTimeout   = 30 * time.Second
 	idleTimeout   = 2 * time.Minute
-	writeTimeout  = 2 * time.Minute // per request, on non-stream routes
 	maxBodyBytes  = 4 << 20
 	shutdownGrace = 25 * time.Second
 )
 
-var readHeaderTimeout = 10 * time.Second
+var (
+	readHeaderTimeout = 10 * time.Second
+	writeTimeout      = 2 * time.Minute // per request, on non-stream routes
+)
 
-// limitRequests caps POST bodies and sets per-request deadlines. The segments
-// stream is long-lived, so its read and write deadlines are cleared instead.
+// limitRequests caps POST bodies and gives non-stream routes a write deadline.
+// The segments stream is long-lived and is exempt. ReadTimeout needs no
+// exemption: net/http clears the read deadline once the handler starts and
+// the request has no body.
 func limitRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rc := http.NewResponseController(w)
-		if r.URL.Path == "/api/segments/stream" {
-			rc.SetReadDeadline(time.Time{})  //nolint:errcheck
-			rc.SetWriteDeadline(time.Time{}) //nolint:errcheck
-		} else {
-			rc.SetWriteDeadline(time.Now().Add(writeTimeout)) //nolint:errcheck
+		if r.URL.Path != "/api/segments/stream" {
+			http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeTimeout)) //nolint:errcheck
 		}
 		if r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)

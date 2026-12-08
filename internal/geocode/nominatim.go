@@ -218,7 +218,7 @@ func Resolve(input, label string) (Result, error) {
 		return Result{}, err
 	}
 	if isCoord {
-		fmt.Printf("%s: %g, %g (coordinates, no geocoding)\n", label, lat, lon)
+		printf("%s: %g, %g (coordinates, no geocoding)\n", label, lat, lon)
 		return Result{Lat: lat, Lon: lon}, nil
 	}
 	return Geocode(input, label)
