@@ -1,11 +1,15 @@
 package routebuild
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/yardbirdsax/twisty/internal/hostedauth"
@@ -80,5 +84,66 @@ func TestHostedPublicSurface(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("public routes = %v, want %v", got, want)
 		}
+	}
+}
+
+func testAuthHandler(t *testing.T) *hostedauth.Handler {
+	t.Helper()
+	h, err := hostedauth.New(hostedauth.Config{
+		Provider:  hostedauth.Google("id", "secret"),
+		PublicURL: "https://twisty.example",
+		CookieKey: bytes.Repeat([]byte{1}, 32),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// registeredPattern returns the mux pattern a request resolves to.
+func registeredPattern(mux *http.ServeMux, method, path string) string {
+	_, p := mux.Handler(httptest.NewRequest(method, path, nil))
+	return p
+}
+
+// TestHostedMuxMountsEveryAuthRoute fails when an AuthRoutes pattern is not
+// registered on the mux the guard wraps. Without it the sign-in routes fall
+// through to "/" and a signed-out visitor is redirected to /login forever.
+func TestHostedMuxMountsEveryAuthRoute(t *testing.T) {
+	s := &buildServer{}
+	mux := s.hostedMux(testAuthHandler(t))
+	for pattern := range hostedauth.AuthRoutes {
+		method, path, _ := strings.Cut(pattern, " ")
+		if got := registeredPattern(mux, method, path); got != pattern {
+			t.Errorf("%s resolves to %q on the hosted mux, want it mounted", pattern, got)
+		}
+	}
+	// The plain mux must not have them (local mode serves no auth routes).
+	if got := registeredPattern(s.newMux(), "GET", "/login"); got == "GET /login" {
+		t.Error("newMux must not mount the sign-in surface")
+	}
+}
+
+// TestHostedSignedOutProbe drives the guarded hosted handler end to end.
+func TestHostedSignedOutProbe(t *testing.T) {
+	g := (&buildServer{}).hostedHandler(testAuthHandler(t), nil)
+	html := map[string]string{"Accept": "text/html"}
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		for k, v := range html {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		g.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := get("/login"); rec.Code != http.StatusOK {
+		t.Errorf("GET /login signed out: %d, want 200 (no redirect loop)", rec.Code)
+	}
+	if rec := get("/"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" {
+		t.Errorf("GET /: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := get("/auth/login"); rec.Code == http.StatusFound && rec.Header().Get("Location") == "/login" {
+		t.Error("/auth/login fell through to the session route")
 	}
 }
