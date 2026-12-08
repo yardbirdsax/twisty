@@ -220,3 +220,19 @@ func TestDiagServeHandlers(t *testing.T) {
 		}
 	})
 }
+
+func TestDiagPageUsesDefaultTileConfig(t *testing.T) {
+	mux, err := buildDiagMux([]byte(`{"type":"FeatureCollection","features":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	body := w.Body.String()
+	if strings.Contains(body, "__TILE_") {
+		t.Error("tile placeholder left in page")
+	}
+	if !strings.Contains(body, `L.tileLayer("`+DefaultTileURL+`"`) {
+		t.Error("default tile URL missing from page")
+	}
+}

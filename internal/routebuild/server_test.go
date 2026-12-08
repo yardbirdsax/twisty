@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yardbirdsax/twisty/internal/geocode"
 	"github.com/yardbirdsax/twisty/internal/diag"
+	"github.com/yardbirdsax/twisty/internal/geocode"
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/internal/quality"
 )

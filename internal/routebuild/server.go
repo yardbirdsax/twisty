@@ -40,10 +40,10 @@ var buildHTML string
 //go:embed static/build.js
 var buildJS string
 
-// Defaults for the map tiles the editor page loads.
+// Defaults for the map tiles the editor page loads, shared with the diag page.
 const (
-	DefaultTileURL         = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-	DefaultTileAttribution = "&copy; OpenStreetMap contributors"
+	DefaultTileURL         = diag.DefaultTileURL
+	DefaultTileAttribution = diag.DefaultTileAttribution
 )
 
 // The public Nominatim policy allows about one request per second per client.
