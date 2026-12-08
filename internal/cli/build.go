@@ -51,6 +51,7 @@ func newBuildCmd() *cobra.Command {
 	f.StringVar(&p.ListenAddr, "listen", "", "Hosted: public listen address, e.g. :8080")
 	f.StringVar(&p.AdminAddr, "admin-addr", "", "Hosted: private listen address for health, pprof and debug routes (loopback unless --allow-public-admin), e.g. 127.0.0.1:8081")
 	f.BoolVar(&p.AllowPublicAdmin, "allow-public-admin", false, "Hosted: allow --admin-addr on a non-loopback address (e.g. a private network for a load balancer). The admin listener has no authentication")
+	f.StringVar(&p.ProbeAddr, "probe-addr", "", "Hosted: optional listen address for a health-only listener serving /healthz and /readyz, safe to bind on the pod IP for kubelet probes, e.g. :8082")
 	f.BoolVar(&p.Debug, "debug", false, "Hosted: honor -v. Without it hosted mode ignores -v, since debug logs can carry request detail")
 	return cmd
 }

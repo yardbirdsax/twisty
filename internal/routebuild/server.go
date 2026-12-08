@@ -69,6 +69,7 @@ type Params struct {
 	ListenAddr       string        // public listener
 	AdminAddr        string        // private listener: health, pprof, debug
 	AllowPublicAdmin bool          // permit a non-loopback admin address
+	ProbeAddr        string        // optional health-only listener for kubelet probes; empty disables it
 	Debug            bool          // hosted mode ignores Verbose unless this is set
 }
 
