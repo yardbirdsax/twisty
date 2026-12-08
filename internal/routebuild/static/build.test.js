@@ -1698,3 +1698,118 @@ test('onFileSelected accepts null legs, keeps waypoints and resumes routing', as
   assert.equal(calls.length, 1);
   assert.ok(ctx.legs[1]);
 });
+
+// --- hosted session (YOBR-45) ---
+
+function flushPromises() {
+  return new Promise(function(resolve) { setImmediate(resolve); });
+}
+
+function hostedCtx(respond) {
+  var calls = [];
+  var replaced = [];
+  var created = [];
+  // h.fail is off while the page loads, so only the test's own calls see the response.
+  var h = { fail: false, calls: calls, replaced: replaced, created: created };
+  var ctx = makeCtx({
+    fetch: function(url, opts) {
+      calls.push({ url: url, opts: opts });
+      return Promise.resolve(h.fail ? respond(url, opts) : { status: 200, ok: true, json: function() { return Promise.resolve({}); } });
+    },
+    EventSource: function() {
+      var es = { close: function() {}, onmessage: null, onerror: null };
+      created.push(es);
+      return es;
+    },
+  });
+  ctx.window.location = { replace: function(u) { replaced.push(u); } };
+  h.ctx = ctx;
+  return h;
+}
+
+test('hosted: a 401 from an API call ends the session, clears the route and keeps the draft', async function() {
+  var h = hostedCtx(function() { return { status: 401, ok: false }; });
+  h.ctx.window.TWISTY_CONFIG.hosted = true;
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[40, -75]];
+  ctx.localStorage._data['twisty-build-state'] = JSON.stringify({ waypoints: [[40, -75]], legs: [] });
+  h.fail = true;
+
+  await ctx.authFetch('/api/route-leg');
+  await flushPromises();
+
+  assert.equal(ctx.sessionEnded, true);
+  assert.equal(ctx.waypoints.length, 0);
+  assert.ok(ctx.localStorage._data['twisty-build-state'], 'stored draft must survive a session end');
+  assert.deepEqual(h.replaced, ['/login']);
+});
+
+test('local: a 401 does not end anything', async function() {
+  var h = hostedCtx(function() { return { status: 401, ok: false }; });
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[40, -75]];
+  h.fail = true;
+
+  await ctx.authFetch('/api/route-leg');
+  await flushPromises();
+
+  assert.equal(ctx.sessionEnded, false);
+  assert.equal(ctx.waypoints.length, 1);
+  assert.deepEqual(h.replaced, []);
+});
+
+test('hosted: nothing is saved to the draft once the session has ended', async function() {
+  var h = hostedCtx(function() { return { status: 401, ok: false }; });
+  h.ctx.window.TWISTY_CONFIG.hosted = true;
+  var ctx = loadBuildJS(h.ctx);
+  ctx.localStorage._data['twisty-build-state'] = 'kept';
+  h.fail = true;
+  await ctx.authFetch('/api/route-leg');
+  await flushPromises();
+
+  ctx.saveState();
+
+  assert.equal(ctx.localStorage._data['twisty-build-state'], 'kept');
+});
+
+test('hosted: signOut clears the route, posts logout with the CSRF header and goes to /login', async function() {
+  var h = hostedCtx(function() { return { status: 204, ok: true }; });
+  h.ctx.window.TWISTY_CONFIG.hosted = true;
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[40, -75]];
+  h.fail = true;
+
+  ctx.signOut();
+  await flushPromises();
+
+  var logout = h.calls.find(function(c) { return c.url === '/auth/logout'; });
+  assert.ok(logout, 'expected a POST to /auth/logout');
+  assert.equal(logout.opts.method, 'POST');
+  assert.ok(logout.opts.headers['X-Twisty-CSRF']);
+  assert.equal(ctx.waypoints.length, 0);
+  assert.deepEqual(h.replaced, ['/login']);
+});
+
+test('local: signOut does nothing', async function() {
+  var h = hostedCtx(function() { return { status: 204, ok: true }; });
+  var ctx = loadBuildJS(h.ctx);
+
+  ctx.signOut();
+  await flushPromises();
+
+  assert.equal(h.calls.filter(function(c) { return c.url === '/auth/logout'; }).length, 0);
+  assert.deepEqual(h.replaced, []);
+});
+
+test('hosted: an event stream error asks the server whether the session still exists', async function() {
+  var h = hostedCtx(function() { return { status: 401, ok: false }; });
+  h.ctx.window.TWISTY_CONFIG.hosted = true;
+  loadBuildJS(h.ctx);
+  h.fail = true;
+
+  h.created[0].onerror();
+  await flushPromises();
+
+  assert.ok(h.calls.some(function(c) { return c.url === '/api/session'; }));
+  assert.deepEqual(h.replaced, ['/login']);
+});
