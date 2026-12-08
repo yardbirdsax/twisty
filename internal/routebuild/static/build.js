@@ -671,7 +671,7 @@ function routeStep() {
 
   fetch('/api/route-leg', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify({ from: { lat: from[0], lon: from[1] }, to: { lat: to[0], lon: to[1] } })
   })
   .then(function(r) {
@@ -1237,7 +1237,7 @@ function requestScore() {
 
   fetch('/api/score', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify({ points: allPoints })
   })
   .then(function(r) { return r.json(); })
@@ -1271,7 +1271,7 @@ function requestScore() {
 function pollViewportScore(payload) {
   fetch('/api/score/viewport', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify(payload)
   })
   .then(function(r) { return r.json(); })
@@ -1308,7 +1308,7 @@ function requestViewportScore() {
 
   fetch('/api/refresh-viewport', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify(payload)
   })
   .then(function() {
@@ -1505,7 +1505,7 @@ function exportRoute(format) {
 
   fetch('/api/export', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
     body: JSON.stringify({ format: format, waypoints: exportWaypoints, legs: exportLegs })
   })
   .then(function(r) {
