@@ -6,12 +6,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/geo"
 )
+
+// Quiet suppresses the stdout confirmation lines, which carry the user's query.
+// Hosted mode sets it so request text never reaches the logs.
+var Quiet bool
 
 var defaultClient = &http.Client{Timeout: 10 * time.Second}
 
@@ -76,6 +81,12 @@ func NeedsGeocode(input string) bool {
 	return !isCoord
 }
 
+func printf(format string, args ...any) {
+	if !Quiet {
+		fmt.Fprintf(os.Stdout, format, args...)
+	}
+}
+
 // processNominatimResults converts raw Nominatim results into a Result,
 // printing confirmation or disambiguation output to stdout.
 func processNominatimResults(results []nominatimResult, address, label string) (Result, error) {
@@ -89,7 +100,7 @@ func processNominatimResults(results []nominatimResult, address, label string) (
 		return Result{}, err
 	}
 
-	fmt.Printf("%s: %q → %s (%.4f, %.4f)\n", label, address, best.DisplayName, bestLat, bestLon)
+	printf("%s: %q → %s (%.4f, %.4f)\n", label, address, best.DisplayName, bestLat, bestLon)
 
 	if len(results) > 1 {
 		limit := min(len(results)-1, 2)
@@ -98,9 +109,9 @@ func processNominatimResults(results []nominatimResult, address, label string) (
 			if err != nil {
 				continue
 			}
-			fmt.Printf("  Also matched: %s (%.4f, %.4f)\n", r.DisplayName, rLat, rLon)
+			printf("  Also matched: %s (%.4f, %.4f)\n", r.DisplayName, rLat, rLon)
 		}
-		fmt.Printf("  (Use coordinates directly to override, e.g. -%s \"%.4f,%.4f\")\n",
+		printf("  (Use coordinates directly to override, e.g. -%s \"%.4f,%.4f\")\n",
 			strings.ToLower(label), bestLat, bestLon)
 	}
 
@@ -207,7 +218,7 @@ func Resolve(input, label string) (Result, error) {
 		return Result{}, err
 	}
 	if isCoord {
-		fmt.Printf("%s: %g, %g (coordinates, no geocoding)\n", label, lat, lon)
+		printf("%s: %g, %g (coordinates, no geocoding)\n", label, lat, lon)
 		return Result{Lat: lat, Lon: lon}, nil
 	}
 	return Geocode(input, label)

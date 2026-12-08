@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -50,26 +52,71 @@ func TestBuildCmd_hostedFlagsFailClosed(t *testing.T) {
 
 // A leftover hosted secret in the environment must not make a plain local
 // build look hosted (Run rejects hosted settings without --hosted).
-func TestApplyHostedEnv(t *testing.T) {
+func TestApplyHostedSecrets(t *testing.T) {
 	t.Setenv("TWISTY_OIDC_CLIENT_SECRET", "s")
 	t.Setenv("TWISTY_OIDC_COOKIE_KEY", "k")
 	t.Setenv("TWISTY_OIDC_ACCOUNT_KEY", "a")
 
 	plain := routebuild.Params{Address: "x"}
-	applyHostedEnv(&plain)
+	if err := applyHostedSecrets(&plain); err != nil {
+		t.Fatal(err)
+	}
 	if plain.OIDCClientSecret != "" || plain.CookieKey != "" || plain.AccountKey != "" {
 		t.Fatalf("plain build read hosted env: %+v", plain)
 	}
 
 	hosted := routebuild.Params{Address: "x", Hosted: true}
-	applyHostedEnv(&hosted)
+	if err := applyHostedSecrets(&hosted); err != nil {
+		t.Fatal(err)
+	}
 	if hosted.OIDCClientSecret != "s" || hosted.CookieKey != "k" || hosted.AccountKey != "a" {
 		t.Fatalf("hosted build ignored env: %+v", hosted)
 	}
+}
 
-	flag := routebuild.Params{Hosted: true, OIDCClientSecret: "flag"}
-	applyHostedEnv(&flag)
-	if flag.OIDCClientSecret != "flag" {
-		t.Fatalf("env overrode an explicit flag: %+v", flag)
+func TestApplyHostedSecrets_rejectsCommandLine(t *testing.T) {
+	p := routebuild.Params{Hosted: true, OIDCClientSecret: "flag"}
+	err := applyHostedSecrets(&p)
+	if err == nil || !strings.Contains(err.Error(), "--oidc-client-secret") {
+		t.Fatalf("err = %v, want a command-line rejection naming the flag", err)
+	}
+}
+
+func TestApplyHostedSecrets_readsFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	t.Setenv("TWISTY_OIDC_CLIENT_SECRET_FILE", write("secret", "s\n"))
+	t.Setenv("TWISTY_OIDC_COOKIE_KEY_FILE", write("cookie", "k\n"))
+	t.Setenv("TWISTY_OIDC_ACCOUNT_KEY_FILE", write("account", "a\n"))
+
+	p := routebuild.Params{Hosted: true}
+	if err := applyHostedSecrets(&p); err != nil {
+		t.Fatal(err)
+	}
+	if p.OIDCClientSecret != "s" || p.CookieKey != "k" || p.AccountKey != "a" {
+		t.Fatalf("file secrets not read and trimmed: %+v", p)
+	}
+}
+
+func TestApplyHostedSecrets_rejectsEnvAndFile(t *testing.T) {
+	t.Setenv("TWISTY_OIDC_CLIENT_SECRET", "s")
+	t.Setenv("TWISTY_OIDC_CLIENT_SECRET_FILE", "/nonexistent")
+	p := routebuild.Params{Hosted: true}
+	if err := applyHostedSecrets(&p); err == nil {
+		t.Fatal("want an error when both env and _FILE are set")
+	}
+}
+
+func TestApplyHostedSecrets_missingFile(t *testing.T) {
+	t.Setenv("TWISTY_OIDC_COOKIE_KEY_FILE", filepath.Join(t.TempDir(), "nope"))
+	p := routebuild.Params{Hosted: true}
+	if err := applyHostedSecrets(&p); err == nil {
+		t.Fatal("want an error for an unreadable secret file")
 	}
 }

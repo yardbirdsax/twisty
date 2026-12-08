@@ -146,25 +146,6 @@ func TestEpochFromFile(t *testing.T) {
 	}
 }
 
-func TestFirstLoginLogsSubForUnpinnedOnly(t *testing.T) {
-	a, _, buf := newAllowlist(t, baseInvites)
-	if err := a.Authorize(Identity{Subject: "sub-abc", Email: "a@example.com", EmailVerified: true}); err != nil {
-		t.Fatal(err)
-	}
-	if out := buf.String(); !strings.Contains(out, "level=INFO") || !strings.Contains(out, "sub-abc") {
-		t.Fatalf("expected INFO log with sub, got %q", out)
-	}
-	buf.mu.Lock()
-	buf.b.Reset()
-	buf.mu.Unlock()
-	if err := a.Authorize(Identity{Subject: "sub-pinned", Email: "pinned@example.com", EmailVerified: true}); err != nil {
-		t.Fatal(err)
-	}
-	if buf.String() != "" {
-		t.Fatalf("pinned login should not log a pin hint: %q", buf.String())
-	}
-}
-
 func TestLoadRejectsBadFiles(t *testing.T) {
 	cases := map[string]string{
 		"empty":           "",
@@ -438,5 +419,17 @@ func TestSessionStillHidesEmail(t *testing.T) {
 	c := sessionCookie(signIn(t, allowlistHandler(t, f, a), f))
 	if strings.Contains(c.Value, "example.com") {
 		t.Fatal("cookie leaks email in plaintext")
+	}
+}
+
+// A sign-in, pinned or not, must not write the email or sub to the logs.
+func TestAuthorizeLogsNoIdentity(t *testing.T) {
+	a, _, buf := newAllowlist(t, baseInvites)
+	id := Identity{Subject: "sub-secret-123", Email: "a@example.com", EmailVerified: true}
+	if err := a.Authorize(id); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); strings.Contains(out, "sub-secret-123") || strings.Contains(out, "a@example.com") {
+		t.Fatalf("log leaks identity: %q", out)
 	}
 }
