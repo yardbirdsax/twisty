@@ -21,9 +21,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/internal/geo"
 	"github.com/yardbirdsax/twisty/internal/geocode"
-	"github.com/yardbirdsax/twisty/internal/diag"
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/internal/quality"
 	"github.com/yardbirdsax/twisty/internal/route"
@@ -56,11 +56,12 @@ type Params struct {
 	// Hosted turns on invite-only OIDC sign-in (see hosted.go). The fields
 	// below are used only when Hosted is set, and are rejected otherwise.
 	Hosted           bool
-	PublicURL        string        // externally visible https origin; the OIDC redirect URI derives from it
-	OIDCIssuer       string        // empty means Google
+	PublicURL        string // externally visible https origin; the OIDC redirect URI derives from it
+	OIDCIssuer       string // empty means Google
 	OIDCClientID     string
 	OIDCClientSecret string
 	CookieKey        string        // base64 of 32 random bytes
+	AccountKey       string        // base64 of 32 random bytes
 	InvitesPath      string        // invite allowlist file
 	SessionLifetime  time.Duration // zero means hostedauth.DefaultSessionLifetime
 	ListenAddr       string        // public listener

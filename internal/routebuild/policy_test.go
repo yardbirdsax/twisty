@@ -133,9 +133,10 @@ func TestHostedPublicSurface(t *testing.T) {
 func testAuthHandler(t *testing.T) *hostedauth.Handler {
 	t.Helper()
 	h, err := hostedauth.New(hostedauth.Config{
-		Provider:  hostedauth.Google("id", "secret"),
-		PublicURL: "https://twisty.example",
-		CookieKey: bytes.Repeat([]byte{1}, 32),
+		Provider:   hostedauth.Google("id", "secret"),
+		PublicURL:  "https://twisty.example",
+		CookieKey:  bytes.Repeat([]byte{1}, 32),
+		AccountKey: bytes.Repeat([]byte{2}, 32),
 	})
 	if err != nil {
 		t.Fatal(err)

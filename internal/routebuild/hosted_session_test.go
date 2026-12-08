@@ -17,8 +17,9 @@ func testHostedAuth(t *testing.T) *hostedauth.Handler {
 			Name: "fake", Issuer: "https://issuer.example", ClientID: "client",
 			ClientSecret: "secret", Scopes: []string{"openid", "email"},
 		},
-		PublicURL: "https://twisty.example",
-		CookieKey: bytes.Repeat([]byte{7}, 32),
+		PublicURL:  "https://twisty.example",
+		CookieKey:  bytes.Repeat([]byte{7}, 32),
+		AccountKey: bytes.Repeat([]byte{8}, 32),
 	})
 	if err != nil {
 		t.Fatal(err)

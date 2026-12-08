@@ -136,7 +136,7 @@ func newTestHandler(t *testing.T, f *fakeIdP, mut func(*Config)) *Handler {
 	t.Helper()
 	cfg := Config{
 		Provider:  Provider{Name: "fake", Issuer: f.srv.URL, ClientID: testClientID, ClientSecret: "secret", Scopes: []string{"openid", "email"}},
-		PublicURL: "https://twisty.example", CookieKey: testKey,
+		PublicURL: "https://twisty.example", CookieKey: testKey, AccountKey: bytes32(0x11),
 	}
 	if mut != nil {
 		mut(&cfg)
@@ -481,7 +481,7 @@ func TestRedirectURIIgnoresHostHeader(t *testing.T) {
 }
 
 func TestNewValidation(t *testing.T) {
-	good := Config{Provider: Google("id", "secret"), PublicURL: "https://x.example", CookieKey: testKey}
+	good := Config{Provider: Google("id", "secret"), PublicURL: "https://x.example", CookieKey: testKey, AccountKey: bytes32(0x11)}
 	if _, err := New(good); err != nil {
 		t.Fatal(err)
 	}
@@ -493,16 +493,18 @@ func TestNewValidation(t *testing.T) {
 		}
 	}
 	for name, mut := range map[string]func(*Config){
-		"short key":    func(c *Config) { c.CookieKey = []byte("short") },
-		"no public":    func(c *Config) { c.PublicURL = "" },
-		"relative url": func(c *Config) { c.PublicURL = "/x" },
-		"http remote":  func(c *Config) { c.PublicURL = "http://x.example" },
-		"path":         func(c *Config) { c.PublicURL = "https://x.example/twisty" },
-		"query":        func(c *Config) { c.PublicURL = "https://x.example/?a=b" },
-		"ftp":          func(c *Config) { c.PublicURL = "ftp://x.example" },
-		"no client id": func(c *Config) { c.Provider.ClientID = "" },
-		"no secret":    func(c *Config) { c.Provider.ClientSecret = "" },
-		"no issuer":    func(c *Config) { c.Provider.Issuer = "" },
+		"short key":         func(c *Config) { c.CookieKey = []byte("short") },
+		"short account key": func(c *Config) { c.AccountKey = []byte("short") },
+		"no account key":    func(c *Config) { c.AccountKey = nil },
+		"no public":         func(c *Config) { c.PublicURL = "" },
+		"relative url":      func(c *Config) { c.PublicURL = "/x" },
+		"http remote":       func(c *Config) { c.PublicURL = "http://x.example" },
+		"path":              func(c *Config) { c.PublicURL = "https://x.example/twisty" },
+		"query":             func(c *Config) { c.PublicURL = "https://x.example/?a=b" },
+		"ftp":               func(c *Config) { c.PublicURL = "ftp://x.example" },
+		"no client id":      func(c *Config) { c.Provider.ClientID = "" },
+		"no secret":         func(c *Config) { c.Provider.ClientSecret = "" },
+		"no issuer":         func(c *Config) { c.Provider.Issuer = "" },
 	} {
 		c := good
 		mut(&c)

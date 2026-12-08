@@ -31,7 +31,7 @@ type hostedRuntime struct {
 // auth is on must not get an open server.
 func (p Params) hostedFlagsSet() bool {
 	return p.PublicURL != "" || p.OIDCIssuer != "" || p.OIDCClientID != "" ||
-		p.OIDCClientSecret != "" || p.CookieKey != "" || p.InvitesPath != "" ||
+		p.OIDCClientSecret != "" || p.CookieKey != "" || p.AccountKey != "" || p.InvitesPath != "" ||
 		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin
 }
 
@@ -46,6 +46,7 @@ func (p Params) validateHosted() error {
 		{"--oidc-client-id", p.OIDCClientID},
 		{"--oidc-client-secret", p.OIDCClientSecret},
 		{"--oidc-cookie-key", p.CookieKey},
+		{"--oidc-account-key", p.AccountKey},
 		{"--invites", p.InvitesPath},
 		{"--listen", p.ListenAddr},
 		{"--admin-addr", p.AdminAddr},
@@ -86,6 +87,10 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("--oidc-cookie-key must be base64: %w", err)
 	}
+	accountKey, err := base64.StdEncoding.DecodeString(p.AccountKey)
+	if err != nil {
+		return nil, fmt.Errorf("--oidc-account-key must be base64: %w", err)
+	}
 	// Refuses an empty or invalid file: there is no good list to fall back to.
 	al, err := hostedauth.LoadAllowlist(p.InvitesPath, slog.Default())
 	if err != nil {
@@ -105,6 +110,7 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 		Provider:        prov,
 		PublicURL:       p.PublicURL,
 		CookieKey:       key,
+		AccountKey:      accountKey,
 		SessionLifetime: p.SessionLifetime,
 		Authorize:       al.Authorize,
 		Revalidate:      al.Revalidate,

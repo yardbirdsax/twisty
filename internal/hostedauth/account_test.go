@@ -31,9 +31,17 @@ func TestAccountIDIsStableOpaqueAndKeyed(t *testing.T) {
 	if strings.Contains(id, "sub-123") {
 		t.Fatalf("account id leaks the subject: %q", id)
 	}
-	other := newTestHandler(t, f, func(c *Config) { c.CookieKey = bytes32(0x42) })
-	if id == other.AccountID(Session{Sub: "sub-123"}) {
-		t.Fatal("account id does not depend on the server key")
+	sameKey := newTestHandler(t, f, nil)
+	if id != sameKey.AccountID(Session{Sub: "sub-123"}) {
+		t.Fatal("account id changed across handlers with the same key")
+	}
+	rotatedAccount := newTestHandler(t, f, func(c *Config) { c.AccountKey = bytes32(0x42) })
+	if id == rotatedAccount.AccountID(Session{Sub: "sub-123"}) {
+		t.Fatal("account id does not depend on the account key")
+	}
+	rotatedCookie := newTestHandler(t, f, func(c *Config) { c.CookieKey = bytes32(0x43) })
+	if id != rotatedCookie.AccountID(Session{Sub: "sub-123"}) {
+		t.Fatal("rotating the cookie key changed the account id")
 	}
 }
 
