@@ -68,8 +68,20 @@ func New(cfg Config) (*Handler, error) {
 		return nil, err
 	}
 	u, err := url.Parse(cfg.PublicURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return nil, fmt.Errorf("public URL %q must be an absolute http(s) URL", cfg.PublicURL)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("public URL %q must be an absolute URL", cfg.PublicURL)
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if h := u.Hostname(); h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return nil, fmt.Errorf("public URL %q must use https (http is allowed only for localhost)", cfg.PublicURL)
+		}
+	default:
+		return nil, fmt.Errorf("public URL %q must use https", cfg.PublicURL)
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return nil, fmt.Errorf("public URL %q must be an origin only (no path, query, fragment or userinfo)", cfg.PublicURL)
 	}
 	k, err := deriveKeys(cfg.CookieKey)
 	if err != nil {

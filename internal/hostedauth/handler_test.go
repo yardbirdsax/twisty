@@ -2,6 +2,7 @@ package hostedauth
 
 import (
 	"crypto"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -38,6 +39,8 @@ type fakeIdP struct {
 
 	mu       sync.Mutex
 	codes    map[string]string // code -> nonce
+	chal     map[string]string // code -> PKCE challenge
+	rawAlg   string            // if set, issue an unsigned/HMAC token with this alg
 	override map[string]any
 	badSig   bool
 	lastForm url.Values
@@ -45,7 +48,7 @@ type fakeIdP struct {
 
 func newFakeIdP(t *testing.T) *fakeIdP {
 	t.Helper()
-	f := &fakeIdP{codes: map[string]string{}}
+	f := &fakeIdP{codes: map[string]string{}, chal: map[string]string{}}
 	f.key, _ = rsa.GenerateKey(rand.Reader, 2048)
 	f.other, _ = rsa.GenerateKey(rand.Reader, 2048)
 	mux := http.NewServeMux()
@@ -68,7 +71,9 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 		defer f.mu.Unlock()
 		f.lastForm = r.PostForm
 		nonce, ok := f.codes[r.PostForm.Get("code")]
-		if !ok || r.PostForm.Get("client_secret") != "secret" || r.PostForm.Get("code_verifier") == "" {
+		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
+		pkceOK := r.PostForm.Get("code_verifier") != "" && base64.RawURLEncoding.EncodeToString(sum[:]) == f.chal[r.PostForm.Get("code")]
+		if !ok || r.PostForm.Get("client_secret") != "secret" || !pkceOK {
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 			return
 		}
@@ -84,6 +89,10 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 				claims[k] = v
 			}
 		}
+		if f.rawAlg != "" {
+			json.NewEncoder(w).Encode(map[string]any{"id_token": signRaw(f.rawAlg, claims, f.key.N.Bytes())})
+			return
+		}
 		key := f.key
 		if f.badSig {
 			key = f.other
@@ -95,6 +104,20 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// signRaw builds a token with an arbitrary alg header: no signature for
+// "none", an HMAC-SHA256 keyed with hmacKey (the public modulus, as in a
+// key-confusion attack) otherwise.
+func signRaw(alg string, claims map[string]any, hmacKey []byte) string {
+	enc := func(v any) string { b, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(b) }
+	signing := enc(map[string]string{"alg": alg, "kid": "k1"}) + "." + enc(claims)
+	if alg == "none" {
+		return signing + "."
+	}
+	m := hmac.New(sha256.New, hmacKey)
+	m.Write([]byte(signing))
+	return signing + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
 func signJWT(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
@@ -149,6 +172,7 @@ func startLogin(t *testing.T, h *Handler, f *fakeIdP) (code string, state string
 	}
 	code = "code-" + q.Get("state")[:8]
 	f.mu.Lock()
+	f.chal[code] = q.Get("code_challenge")
 	f.codes[code] = q.Get("nonce")
 	f.mu.Unlock()
 	return code, q.Get("state"), flow
@@ -236,6 +260,32 @@ func TestLoginRejections(t *testing.T) {
 				t.Fatalf("redirect %q", loc)
 			}
 		})
+	}
+}
+
+func TestRejectsNonRS256Algorithms(t *testing.T) {
+	for _, alg := range []string{"none", "HS256"} {
+		t.Run(alg, func(t *testing.T) {
+			f := newFakeIdP(t)
+			f.rawAlg = alg
+			h := newTestHandler(t, f, nil)
+			code, state, flow := startLogin(t, h, f)
+			if sessionCookie(callback(h, code, state, flow)) != nil {
+				t.Fatalf("session issued for alg %s", alg)
+			}
+		})
+	}
+}
+
+func TestPKCEVerifierMustMatchChallenge(t *testing.T) {
+	f := newFakeIdP(t)
+	h := newTestHandler(t, f, nil)
+	code, state, flow := startLogin(t, h, f)
+	f.mu.Lock()
+	f.chal[code] = "not-the-challenge"
+	f.mu.Unlock()
+	if sessionCookie(callback(h, code, state, flow)) != nil {
+		t.Fatal("session issued although verifier does not match challenge")
 	}
 }
 
@@ -435,10 +485,21 @@ func TestNewValidation(t *testing.T) {
 	if _, err := New(good); err != nil {
 		t.Fatal(err)
 	}
+	for _, ok := range []string{"https://x.example/", "http://localhost:8080", "http://127.0.0.1:8080"} {
+		c := good
+		c.PublicURL = ok
+		if _, err := New(c); err != nil {
+			t.Errorf("%s rejected: %v", ok, err)
+		}
+	}
 	for name, mut := range map[string]func(*Config){
 		"short key":    func(c *Config) { c.CookieKey = []byte("short") },
 		"no public":    func(c *Config) { c.PublicURL = "" },
 		"relative url": func(c *Config) { c.PublicURL = "/x" },
+		"http remote":  func(c *Config) { c.PublicURL = "http://x.example" },
+		"path":         func(c *Config) { c.PublicURL = "https://x.example/twisty" },
+		"query":        func(c *Config) { c.PublicURL = "https://x.example/?a=b" },
+		"ftp":          func(c *Config) { c.PublicURL = "ftp://x.example" },
 		"no client id": func(c *Config) { c.Provider.ClientID = "" },
 		"no secret":    func(c *Config) { c.Provider.ClientSecret = "" },
 		"no issuer":    func(c *Config) { c.Provider.Issuer = "" },
