@@ -40,15 +40,8 @@ func StartPprof(addr string, stderr io.Writer) (string, func(), error) {
 		}
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/debug/pprof/", httppprof.Index)
-	mux.HandleFunc("/debug/pprof/cmdline", httppprof.Cmdline)
-	mux.HandleFunc("/debug/pprof/profile", httppprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", httppprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", httppprof.Trace)
-
 	// No write timeout: /debug/pprof/profile?seconds=N legitimately streams for N seconds.
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: PprofHandler(), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 
 	bound := ln.Addr().String()
@@ -58,6 +51,18 @@ func StartPprof(addr string, stderr io.Writer) (string, func(), error) {
 		defer cancel()
 		srv.Shutdown(ctx)
 	}, nil
+}
+
+// PprofHandler serves the pprof endpoints under /debug/pprof/. Callers own the
+// listener, so they must keep it private.
+func PprofHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", httppprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", httppprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", httppprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", httppprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", httppprof.Trace)
+	return mux
 }
 
 func RequireLoopback(addr string) error {
