@@ -15,10 +15,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/diag"
@@ -67,6 +69,7 @@ type Params struct {
 	ListenAddr       string        // public listener
 	AdminAddr        string        // private listener: health, pprof, debug
 	AllowPublicAdmin bool          // permit a non-loopback admin address
+	Debug            bool          // hosted mode ignores Verbose unless this is set
 }
 
 // Run starts the route-build web server and blocks until it exits.
@@ -83,7 +86,8 @@ func Run(p Params) error {
 		}
 	}
 
-	if p.Verbose {
+	// Hosted mode ignores -v: debug logs can carry request detail.
+	if p.Verbose && (hosted == nil || p.Debug) {
 		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 			Level: slog.LevelDebug,
 		})))
@@ -134,7 +138,9 @@ func Run(p Params) error {
 	go srv.runTileSSEBroadcaster()
 
 	if hosted != nil {
-		return hosted.serve(srv, center)
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		defer stop()
+		return hosted.serve(ctx, srv, center)
 	}
 
 	mux := srv.newMux()
@@ -192,6 +198,10 @@ type buildServer struct {
 	// streamRecheck. Nil means local mode: no check, streams stay open.
 	sessionCheck  func(*http.Request) error
 	streamRecheck time.Duration // zero means streamRecheckDefault
+
+	// shutdown is closed when the server begins graceful shutdown, so open
+	// streams end first. Nil (local mode) never fires.
+	shutdown chan struct{}
 
 	// tiles is lazily built from the fields above on first use (see
 	// tileSet()) so tests that construct a buildServer{} literal directly
@@ -1018,8 +1028,9 @@ func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request)
 }
 
 // streamRecheckDefault is how often an open segments stream re-checks its
-// session in hosted mode: inside the 30–60 s window set by YOBR-44.
-const streamRecheckDefault = 30 * time.Second
+// session in hosted mode. The same tick sends an SSE comment heartbeat, so an
+// idle stream survives proxies that drop quiet connections.
+const streamRecheckDefault = 20 * time.Second
 
 func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
@@ -1031,13 +1042,15 @@ func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no") // nginx: do not buffer the stream
 	flusher.Flush()
 
 	ch := s.broker.subscribe()
 	defer s.broker.unsubscribe(ch)
 
 	// Hosted mode only: re-check the session while the stream is open so
-	// expiry or revocation closes it (YOBR-44). Local mode leaves recheck nil,
+	// expiry or revocation closes it (YOBR-44), and send a heartbeat on the
+	// same tick. Local mode leaves recheck nil,
 	// so that select case never fires.
 	var recheck <-chan time.Time
 	if s.sessionCheck != nil {
@@ -1054,11 +1067,15 @@ func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Reques
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.shutdown:
+			return
 		case <-recheck:
 			if err := s.sessionCheck(r); err != nil {
 				slog.Info("segments stream closed: session ended", "err", err)
 				return
 			}
+			w.Write([]byte(": keepalive\n\n")) //nolint:errcheck
+			flusher.Flush()
 		case msg := <-ch:
 			w.Write(msg) //nolint:errcheck
 			flusher.Flush()

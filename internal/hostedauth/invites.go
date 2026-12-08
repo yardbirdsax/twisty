@@ -234,10 +234,6 @@ func (a *Allowlist) Authorize(id Identity) error {
 	if !a.active(inv) {
 		return fmt.Errorf("%w: invite expired", ErrNotInvited)
 	}
-	if inv.Sub == "" {
-		// No server-side storage: the operator copies this into the file.
-		a.log.Info("invites: first sign-in for unpinned invite; add this sub to pin it", "email", inv.Email, "sub", id.Subject)
-	}
 	return nil
 }
 

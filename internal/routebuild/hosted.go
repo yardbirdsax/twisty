@@ -32,13 +32,13 @@ type hostedRuntime struct {
 func (p Params) hostedFlagsSet() bool {
 	return p.PublicURL != "" || p.OIDCIssuer != "" || p.OIDCClientID != "" ||
 		p.OIDCClientSecret != "" || p.CookieKey != "" || p.AccountKey != "" || p.InvitesPath != "" ||
-		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin
+		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.Debug
 }
 
 // validateHosted names every missing or invalid hosted setting at once.
 func (p Params) validateHosted() error {
 	if !p.Hosted {
-		return errors.New("hosted settings (--public-url, --oidc-*, --invites, --listen, --admin-addr, --allow-public-admin, --session-lifetime) require --hosted")
+		return errors.New("hosted settings (--public-url, --oidc-*, --invites, --listen, --admin-addr, --allow-public-admin, --session-lifetime, --debug) require --hosted")
 	}
 	var missing []string
 	for _, f := range []struct{ flag, val string }{
@@ -141,11 +141,55 @@ func (s *buildServer) adminHandler() http.Handler {
 	})
 }
 
-// serve runs the public and admin listeners until one fails.
-func (h *hostedRuntime) serve(srv *buildServer, center geocode.Result) error {
-	ctx, cancel := context.WithCancel(context.Background())
+// Timeouts for the public listener. The stream route is exempt from the
+// per-request deadlines (see limitRequests).
+const (
+	readTimeout   = 30 * time.Second
+	idleTimeout   = 2 * time.Minute
+	writeTimeout  = 2 * time.Minute // per request, on non-stream routes
+	maxBodyBytes  = 4 << 20
+	shutdownGrace = 25 * time.Second
+)
+
+var readHeaderTimeout = 10 * time.Second
+
+// limitRequests caps POST bodies and sets per-request deadlines. The segments
+// stream is long-lived, so its read and write deadlines are cleared instead.
+func limitRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		if r.URL.Path == "/api/segments/stream" {
+			rc.SetReadDeadline(time.Time{})  //nolint:errcheck
+			rc.SetWriteDeadline(time.Time{}) //nolint:errcheck
+		} else {
+			rc.SetWriteDeadline(time.Now().Add(writeTimeout)) //nolint:errcheck
+		}
+		if r.Method == http.MethodPost {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// newPublicServer builds the public http.Server around an already guarded handler.
+func newPublicServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           diag.LoggingMiddleware(limitRequests(handler)),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
+// serve runs the public and admin listeners until one fails or ctx ends. On
+// ctx end it closes open streams first, then drains in-flight requests.
+func (h *hostedRuntime) serve(ctx context.Context, srv *buildServer, center geocode.Result) error {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go h.allowlist.Watch(ctx, 5*time.Second)
+
+	// Request text must never reach the logs.
+	geocode.Quiet = true
 
 	pub, err := net.Listen("tcp", h.listen)
 	if err != nil {
@@ -159,18 +203,28 @@ func (h *hostedRuntime) serve(srv *buildServer, center geocode.Result) error {
 	fmt.Fprintf(os.Stderr, "Map centered on %s (%.5f, %.5f)\n", center.DisplayName, center.Lat, center.Lon)
 	fmt.Fprintf(os.Stderr, "Hosted mode: public listener on %s, admin listener on %s\n", pub.Addr(), adm.Addr())
 
-	// No write timeouts: the segment stream and pprof profiles are long-lived.
-	publicSrv := &http.Server{
-		Handler:           diag.LoggingMiddleware(srv.hostedHandler(h.auth, h.allowlist.Role)),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	adminSrv := &http.Server{Handler: srv.adminHandler(), ReadHeaderTimeout: 10 * time.Second}
+	srv.shutdown = make(chan struct{})
+	publicSrv := newPublicServer(srv.hostedHandler(h.auth, h.allowlist.Role))
+	publicSrv.RegisterOnShutdown(func() { close(srv.shutdown) })
+	adminSrv := &http.Server{Handler: srv.adminHandler(), ReadHeaderTimeout: readHeaderTimeout}
 
 	errc := make(chan error, 2)
 	go func() { errc <- publicSrv.Serve(pub) }()
 	go func() { errc <- adminSrv.Serve(adm) }()
-	err = <-errc
-	publicSrv.Close()
-	adminSrv.Close()
+	select {
+	case err = <-errc:
+		publicSrv.Close()
+		adminSrv.Close()
+		return err
+	case <-ctx.Done():
+	}
+
+	fmt.Fprintln(os.Stderr, "Shutting down")
+	drain, stop := context.WithTimeout(context.Background(), shutdownGrace)
+	defer stop()
+	err = publicSrv.Shutdown(drain)
+	if aerr := adminSrv.Shutdown(drain); err == nil {
+		err = aerr
+	}
 	return err
 }

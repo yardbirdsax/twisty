@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/internal/diag"
@@ -19,7 +21,9 @@ func newBuildCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			applyHostedEnv(&p)
+			if err := applyHostedSecrets(&p); err != nil {
+				return err
+			}
 			return routebuild.Run(p)
 		},
 	}
@@ -39,31 +43,50 @@ func newBuildCmd() *cobra.Command {
 	f.StringVar(&p.PublicURL, "public-url", "", "Hosted: externally visible https origin, e.g. https://twisty.example")
 	f.StringVar(&p.OIDCIssuer, "oidc-issuer", "", "Hosted: OIDC issuer URL (default: Google)")
 	f.StringVar(&p.OIDCClientID, "oidc-client-id", "", "Hosted: OIDC client ID")
-	f.StringVar(&p.OIDCClientSecret, "oidc-client-secret", "", "Hosted: OIDC client secret (prefer env TWISTY_OIDC_CLIENT_SECRET)")
-	f.StringVar(&p.CookieKey, "oidc-cookie-key", "", "Hosted: base64 of 32 random bytes for session cookies (prefer env TWISTY_OIDC_COOKIE_KEY)")
-	f.StringVar(&p.AccountKey, "oidc-account-key", "", "Hosted: base64 of 32 random bytes, separate from the cookie key, for opaque account ids (prefer env TWISTY_OIDC_ACCOUNT_KEY)")
+	f.StringVar(&p.OIDCClientSecret, "oidc-client-secret", "", "Hosted: OIDC client secret (rejected on the command line; use env TWISTY_OIDC_CLIENT_SECRET or TWISTY_OIDC_CLIENT_SECRET_FILE)")
+	f.StringVar(&p.CookieKey, "oidc-cookie-key", "", "Hosted: base64 of 32 random bytes for session cookies (rejected on the command line; use env TWISTY_OIDC_COOKIE_KEY or TWISTY_OIDC_COOKIE_KEY_FILE)")
+	f.StringVar(&p.AccountKey, "oidc-account-key", "", "Hosted: base64 of 32 random bytes, separate from the cookie key, for opaque account ids (rejected on the command line; use env TWISTY_OIDC_ACCOUNT_KEY or TWISTY_OIDC_ACCOUNT_KEY_FILE)")
 	f.StringVar(&p.InvitesPath, "invites", "", "Hosted: invite allowlist file (must contain at least one entry)")
 	f.DurationVar(&p.SessionLifetime, "session-lifetime", 0, "Hosted: absolute session lifetime (default 12h)")
 	f.StringVar(&p.ListenAddr, "listen", "", "Hosted: public listen address, e.g. :8080")
 	f.StringVar(&p.AdminAddr, "admin-addr", "", "Hosted: private listen address for health, pprof and debug routes (loopback unless --allow-public-admin), e.g. 127.0.0.1:8081")
 	f.BoolVar(&p.AllowPublicAdmin, "allow-public-admin", false, "Hosted: allow --admin-addr on a non-loopback address (e.g. a private network for a load balancer). The admin listener has no authentication")
+	f.BoolVar(&p.Debug, "debug", false, "Hosted: honor -v. Without it hosted mode ignores -v, since debug logs can carry request detail")
 	return cmd
 }
 
-// applyHostedEnv fills hosted secrets from the environment so they stay out
-// of ps output. It runs only under --hosted: a stray variable must not turn a
-// plain local build into a half-configured hosted one.
-func applyHostedEnv(p *routebuild.Params) {
+// applyHostedSecrets fills hosted secrets from the environment or, for
+// Kubernetes Secret mounts, from the file named by NAME_FILE. Secrets on the
+// command line are rejected: they show up in ps output. It runs only under
+// --hosted: a stray variable must not turn a plain local build into a
+// half-configured hosted one.
+func applyHostedSecrets(p *routebuild.Params) error {
 	if !p.Hosted {
-		return
+		return nil
 	}
-	if p.OIDCClientSecret == "" {
-		p.OIDCClientSecret = os.Getenv("TWISTY_OIDC_CLIENT_SECRET")
+	for _, s := range []struct {
+		flag, env string
+		dst       *string
+	}{
+		{"--oidc-client-secret", "TWISTY_OIDC_CLIENT_SECRET", &p.OIDCClientSecret},
+		{"--oidc-cookie-key", "TWISTY_OIDC_COOKIE_KEY", &p.CookieKey},
+		{"--oidc-account-key", "TWISTY_OIDC_ACCOUNT_KEY", &p.AccountKey},
+	} {
+		if *s.dst != "" {
+			return fmt.Errorf("%s must not be given on the command line; set %s or %s_FILE", s.flag, s.env, s.env)
+		}
+		value, file := os.Getenv(s.env), os.Getenv(s.env+"_FILE")
+		if value != "" && file != "" {
+			return fmt.Errorf("set only one of %s and %s_FILE", s.env, s.env)
+		}
+		if file != "" {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				return fmt.Errorf("%s_FILE: %w", s.env, err)
+			}
+			value = strings.TrimSpace(string(b))
+		}
+		*s.dst = value
 	}
-	if p.CookieKey == "" {
-		p.CookieKey = os.Getenv("TWISTY_OIDC_COOKIE_KEY")
-	}
-	if p.AccountKey == "" {
-		p.AccountKey = os.Getenv("TWISTY_OIDC_ACCOUNT_KEY")
-	}
+	return nil
 }
