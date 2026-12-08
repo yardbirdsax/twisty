@@ -40,7 +40,20 @@ var buildHTML string
 //go:embed static/build.js
 var buildJS string
 
-const defaultNominatimBase = "https://nominatim.openstreetmap.org"
+// Defaults for the map tiles the editor page loads, shared with the diag page.
+const (
+	DefaultTileURL         = diag.DefaultTileURL
+	DefaultTileAttribution = diag.DefaultTileAttribution
+)
+
+// The public Nominatim policy allows about one request per second per client.
+const (
+	nominatimInterval = time.Second
+	geocodeCacheTTL   = 10 * time.Minute
+	geocodeCacheSize  = 1000
+	startupAttempts   = 5
+	startupRetryDelay = time.Second
+)
 
 // Params configures Run.
 type Params struct {
@@ -54,6 +67,12 @@ type Params struct {
 	ValhallaURL string // base URL for the Valhalla routing API
 	PprofAddr   string // loopback address for the pprof server; "off" disables it
 	DiagDir     string // where automatic high-CPU captures are written
+
+	NominatimURL     string // Nominatim base URL for geocoding
+	NominatimContact string // contact address added to the Nominatim User-Agent
+	GeocodeBounds    string // "minLon,minLat,maxLon,maxLat"; empty means unbounded (Pennsylvania when hosted)
+	TileURL          string // Leaflet tile URL template
+	TileAttribution  string // attribution shown on the map
 
 	// Hosted turns on invite-only OIDC sign-in (see hosted.go). The fields
 	// below are used only when Hosted is set, and are rejected otherwise.
@@ -77,6 +96,15 @@ type Params struct {
 func Run(p Params) error {
 	if p.Address == "" {
 		return fmt.Errorf("--address is required")
+	}
+	if p.TileURL == "" {
+		p.TileURL = DefaultTileURL
+	}
+	if p.TileAttribution == "" {
+		p.TileAttribution = DefaultTileAttribution
+	}
+	if _, err := tileImgSrc(p.TileURL); err != nil {
+		return err
 	}
 	// Hosted mode fails closed before any network or listener work.
 	var hosted *hostedRuntime
@@ -111,7 +139,9 @@ func Run(p Params) error {
 	defer stopStats()
 	diag.StartStatsLogger(statsCtx, diag.StatsInterval, diagDir, diag.DefaultHotTracker())
 
-	center, err := geocode.Resolve(p.Address, "Center")
+	geocoder := newGeocoder(p, hosted != nil)
+
+	center, err := geocoder.ResolveWithRetry(p.Address, "Center", startupAttempts, startupRetryDelay)
 	if err != nil {
 		return fmt.Errorf("geocoding address: %w", err)
 	}
@@ -127,6 +157,9 @@ func Run(p Params) error {
 
 	srv := &buildServer{
 		center:      center,
+		geocoder:    geocoder,
+		tileURL:     p.TileURL,
+		tileAttrib:  p.TileAttribution,
 		overpassURL: p.OverpassURL,
 		valhallaURL: p.ValhallaURL,
 		cacheDir:    cacheDir,
@@ -183,16 +216,18 @@ func (s *buildServer) newMux() *http.ServeMux {
 }
 
 type buildServer struct {
-	center        geocode.Result
-	overpassURL   string
-	valhallaURL   string
-	cacheDir      string
-	tileSize      float64
-	fetchDelay    string
-	nominatimBase string // override for tests; empty means use production Nominatim
-	tileReady     chan quality.Tile
-	broker        *sseBroker
-	hosted        bool // set by hostedHandler; tells the editor page it is served behind sign-in
+	center      geocode.Result
+	overpassURL string
+	valhallaURL string
+	cacheDir    string
+	tileSize    float64
+	fetchDelay  string
+	geocoder    *geocode.Client // nil means the package default (tests)
+	tileURL     string
+	tileAttrib  string
+	tileReady   chan quality.Tile
+	broker      *sseBroker
+	hosted      bool // set by hostedHandler; tells the editor page it is served behind sign-in
 
 	// sessionCheck is set only in hosted mode. It returns an error once the
 	// caller's session has ended, and an open segments stream calls it every
@@ -301,6 +336,16 @@ func (s *buildServer) tileScorer() *quality.TileScorer {
 // tile cache and score cache agree on coordinate-formatting precision.
 const tileScoreCachePrecision = 3
 
+// jsString returns v (or def when empty) as a JSON string literal that is safe
+// inside an inline <script>: json.Marshal escapes <, > and &.
+func jsString(v, def string) string {
+	if v == "" {
+		v = def
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
 func (s *buildServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
@@ -313,8 +358,9 @@ func (s *buildServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 		debugSnippet = buildHTMLDebugSnippet
 	}
 	configScript := fmt.Sprintf(
-		"<script>window.TWISTY_CONFIG={lat:%.6f,lon:%.6f,scorePerKmMax:%g,scoreMax:%g,hosted:%t};</script>",
+		"<script>window.TWISTY_CONFIG={lat:%.6f,lon:%.6f,scorePerKmMax:%g,scoreMax:%g,hosted:%t,tileUrl:%s,tileAttribution:%s};</script>",
 		s.center.Lat, s.center.Lon, quality.DefaultMaxCurvaturePerKm, quality.DefaultMaxCurvature, s.hosted,
+		jsString(s.tileURL, DefaultTileURL), jsString(s.tileAttrib, DefaultTileAttribution),
 	)
 	html := fmt.Sprintf(buildHTML, debugSnippet, configScript, statusManagerJS, buildJS)
 	w.Write([]byte(html))
@@ -1174,6 +1220,51 @@ func (s *buildServer) handleDebugTiles(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(fc)
 }
 
+func (s *buildServer) geo() *geocode.Client {
+	if s.geocoder == nil {
+		return geocode.Default
+	}
+	return s.geocoder
+}
+
+// newGeocoder builds the one Nominatim client the server shares, so a single
+// limiter covers every geocoding request the process makes.
+func newGeocoder(p Params, hosted bool) *geocode.Client {
+	bounds := p.GeocodeBounds
+	if bounds == "" && hosted {
+		bounds = geocode.PennsylvaniaBounds
+	}
+	ua := "twisty/1.0"
+	if p.NominatimContact != "" {
+		ua += " (" + p.NominatimContact + ")"
+	}
+	return &geocode.Client{
+		BaseURL:   p.NominatimURL,
+		UserAgent: ua,
+		Bounds:    bounds,
+		Limiter:   geocode.NewLimiter(nominatimInterval),
+		Cache:     geocode.NewCache(geocodeCacheTTL, geocodeCacheSize),
+	}
+}
+
+// tileImgSrc validates a tile URL template and returns the CSP img-src source
+// for it, e.g. "https://*.tile.openstreetmap.org".
+func tileImgSrc(tileURL string) (string, error) {
+	if tileURL == "" {
+		tileURL = DefaultTileURL
+	}
+	u, err := url.Parse(strings.Replace(tileURL, "{s}", "*", 1))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("--tile-url %q must be an absolute http(s) URL", tileURL)
+	}
+	for _, v := range []string{"{z}", "{x}", "{y}"} {
+		if !strings.Contains(tileURL, v) {
+			return "", fmt.Errorf("--tile-url %q must contain %s", tileURL, v)
+		}
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
 func (s *buildServer) handleGeocode(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	if q == "" {
@@ -1181,13 +1272,8 @@ func (s *buildServer) handleGeocode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	base := s.nominatimBase
-	if base == "" {
-		base = defaultNominatimBase
-	}
-
-	// GeocodeWithURL prints disambiguation output to stdout (side effect of processNominatimResults).
-	result, err := geocode.GeocodeWithURL(q, "Waypoint", base)
+	// Geocode prints disambiguation output to stdout (side effect of processNominatimResults).
+	result, err := s.geo().Geocode(q, "Waypoint")
 	if err != nil {
 		if strings.Contains(err.Error(), "no results found") {
 			http.Error(w, err.Error(), http.StatusNotFound)
@@ -1224,12 +1310,7 @@ func (s *buildServer) handleReverseGeocode(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	base := s.nominatimBase
-	if base == "" {
-		base = defaultNominatimBase
-	}
-
-	result, err := geocode.ReverseGeocodeWithURL(lat, lon, base)
+	result, err := s.geo().ReverseGeocode(lat, lon)
 	if err != nil {
 		// Graceful fallback — return empty display_name, not an error
 		result = geocode.Result{}

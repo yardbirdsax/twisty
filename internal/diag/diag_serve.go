@@ -7,10 +7,18 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/internal/quality"
+)
+
+// Default map tiles for the editor and this page. routebuild imports them, so
+// the upstream is named in one place.
+const (
+	DefaultTileURL         = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+	DefaultTileAttribution = "&copy; OpenStreetMap contributors"
 )
 
 const diagHTML = `<!DOCTYPE html>
@@ -47,8 +55,8 @@ const diagHTML = `<!DOCTYPE html>
 <script>
 const TIER_COLORS = ['#475569','#4ade80','#facc15','#fb923c','#f87171'];
 const map = L.map('map').setView([39, -77], 7);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '© OpenStreetMap contributors', maxZoom: 19
+L.tileLayer(__TILE_URL__, {
+  attribution: __TILE_ATTRIBUTION__, maxZoom: 19
 }).addTo(map);
 
 const tooltip = document.getElementById('tooltip');
@@ -191,6 +199,10 @@ func buildDiagMux(fcJSON []byte) (*http.ServeMux, error) {
 		return nil, fmt.Errorf("unmarshal GeoJSON: %w", err)
 	}
 
+	tileURL, _ := json.Marshal(DefaultTileURL)
+	tileAttribution, _ := json.Marshal(DefaultTileAttribution)
+	page := strings.NewReplacer("__TILE_URL__", string(tileURL), "__TILE_ATTRIBUTION__", string(tileAttribution)).Replace(diagHTML)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -198,7 +210,7 @@ func buildDiagMux(fcJSON []byte) (*http.ServeMux, error) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if _, err := w.Write([]byte(diagHTML)); err != nil {
+		if _, err := w.Write([]byte(page)); err != nil {
 			log.Printf("diag: write /: %v", err)
 		}
 	})
