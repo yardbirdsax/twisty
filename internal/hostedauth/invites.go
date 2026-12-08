@@ -72,6 +72,9 @@ type Allowlist struct {
 
 	lastMod  time.Time
 	lastSize int64
+	// statFailing is set while the file can't be stat'd, so an outage is
+	// logged once rather than every tick.
+	statFailing bool
 }
 
 // LoadAllowlist reads path. Unlike a later reload, an invalid or empty file
@@ -182,10 +185,15 @@ func (a *Allowlist) reloadIfChanged() {
 	fi, err := os.Stat(a.path)
 	if err != nil {
 		// Missing file (e.g. mid-rename): keep serving the last good list.
-		a.log.Error("invites: stat failed; keeping last good list", "err", err)
+		if !a.statFailing {
+			a.statFailing = true
+			a.log.Error("invites: stat failed; keeping last good list", "err", err)
+		}
 		return
 	}
-	if fi.ModTime().Equal(a.lastMod) && fi.Size() == a.lastSize {
+	recovered := a.statFailing
+	a.statFailing = false
+	if !recovered && fi.ModTime().Equal(a.lastMod) && fi.Size() == a.lastSize {
 		return
 	}
 	// Record the attempt either way so a bad file is logged once, not every tick.

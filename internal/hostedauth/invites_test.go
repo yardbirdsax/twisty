@@ -256,6 +256,38 @@ func TestReloadWhenFileMissingKeepsList(t *testing.T) {
 	}
 }
 
+func TestStatFailureLoggedOnceAndRecovers(t *testing.T) {
+	a, path, buf := newAllowlist(t, baseInvites)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		a.reloadIfChanged()
+	}
+	if n := strings.Count(buf.String(), "stat failed"); n != 1 {
+		t.Fatalf("stat failure logged %d times, want 1", n)
+	}
+	if err := a.Revalidate(Session{Sub: "x", Email: "a@example.com"}); err != nil {
+		t.Fatalf("list lost while file missing: %v", err)
+	}
+	// File returns with new content; even with identical mtime and size the
+	// recovery forces a reload.
+	writeInvites(t, path, strings.Replace(baseInvites, "a@example.com", "c@example.com", 1))
+	if err := os.Chtimes(path, a.lastMod, a.lastMod); err != nil {
+		t.Fatal(err)
+	}
+	a.reloadIfChanged()
+	if err := a.Revalidate(Session{Sub: "x", Email: "c@example.com"}); err != nil {
+		t.Fatalf("file did not reload after reappearing: %v", err)
+	}
+	// A second outage is logged again.
+	os.Remove(path)
+	a.reloadIfChanged()
+	if n := strings.Count(buf.String(), "stat failed"); n != 2 {
+		t.Fatalf("second outage logged %d total, want 2", n)
+	}
+}
+
 func TestWatchReloadsOnFileChange(t *testing.T) {
 	a, path, _ := newAllowlist(t, baseInvites)
 	ctx, cancel := context.WithCancel(context.Background())
