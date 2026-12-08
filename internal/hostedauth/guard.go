@@ -68,11 +68,17 @@ func (p Policy) Merge(others ...map[string]Rule) Policy {
 	return out
 }
 
-const (
-	editorCSP = "default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; " +
+// DefaultTileImgSrc is the CSP img-src source for the default OpenStreetMap tiles.
+const DefaultTileImgSrc = "https://*.tile.openstreetmap.org"
+
+func buildEditorCSP(tileImgSrc string) string {
+	return "default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; " +
 		"style-src 'self' 'unsafe-inline' https://unpkg.com; " +
-		"img-src 'self' data: https://unpkg.com https://*.tile.openstreetmap.org; " +
+		"img-src 'self' data: https://unpkg.com " + tileImgSrc + "; " +
 		"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}
+
+const (
 	loginCSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
@@ -98,7 +104,7 @@ func LoginPage(w http.ResponseWriter, r *http.Request) {
 // Role reports a session's invite role; it is only called for RuleOperator.
 func (h *Handler) Guard(mux *http.ServeMux, policy Policy, role func(Session) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setSecurityHeaders(w)
+		setSecurityHeaders(w, h.editorCSP)
 		_, pattern := mux.Handler(r)
 		rule := policy[pattern]
 
@@ -147,10 +153,10 @@ func safeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
-func setSecurityHeaders(w http.ResponseWriter) {
+func setSecurityHeaders(w http.ResponseWriter, csp string) {
 	hd := w.Header()
 	hd.Set("Cache-Control", "no-store")
-	hd.Set("Content-Security-Policy", editorCSP)
+	hd.Set("Content-Security-Policy", csp)
 	hd.Set("X-Frame-Options", "DENY")
 	hd.Set("X-Content-Type-Options", "nosniff")
 	hd.Set("Referrer-Policy", "no-referrer")

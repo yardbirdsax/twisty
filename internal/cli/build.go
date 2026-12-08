@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/internal/diag"
+	"github.com/yardbirdsax/twisty/internal/geocode"
 	"github.com/yardbirdsax/twisty/internal/quality"
 	"github.com/yardbirdsax/twisty/internal/route"
 	"github.com/yardbirdsax/twisty/internal/routebuild"
@@ -36,6 +37,11 @@ func newBuildCmd() *cobra.Command {
 	f.StringVar(&p.FetchDelay, "fetch-delay", "", "Delay between tile fetches (e.g. 500ms, 2s); default 1s")
 	f.BoolVar(&p.Verbose, "v", false, "Enable verbose logging to stderr")
 	f.StringVar(&p.ValhallaURL, "valhalla-url", route.ValhallaBaseURL, "Valhalla routing API URL")
+	f.StringVar(&p.NominatimURL, "nominatim-url", geocode.DefaultBaseURL, "Nominatim geocoding API base URL")
+	f.StringVar(&p.NominatimContact, "nominatim-contact", "", "Contact address (email or URL) added to the Nominatim User-Agent, as the public instance's usage policy asks")
+	f.StringVar(&p.GeocodeBounds, "geocode-bounds", "", `Restrict address search to "minLon,minLat,maxLon,maxLat" (hosted default: Pennsylvania, `+geocode.PennsylvaniaBounds+`)`)
+	f.StringVar(&p.TileURL, "tile-url", routebuild.DefaultTileURL, "Map tile URL template with {z}, {x}, {y} and optionally {s}")
+	f.StringVar(&p.TileAttribution, "tile-attribution", routebuild.DefaultTileAttribution, "Attribution text (HTML) shown on the map")
 	f.StringVar(&p.PprofAddr, "pprof-addr", diag.DefaultPprofAddr, `Loopback address for the pprof server; "off" disables it`)
 	f.StringVar(&p.DiagDir, "diag-dir", "", "Directory for automatic high-CPU captures (default: ~/.twisty/diag/)")
 

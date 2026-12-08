@@ -46,6 +46,9 @@ type Config struct {
 	// Epoch returns the current revocation epoch stamped into new sessions and
 	// compared by Validate. Nil means a constant 0.
 	Epoch func() int64
+	// TileImgSrc is the CSP img-src source for map tiles. Empty means
+	// DefaultTileImgSrc.
+	TileImgSrc string
 	// HTTPClient is used for discovery, JWKS and the token exchange.
 	HTTPClient *http.Client
 	// SuccessRedirect is where a completed login goes. Default "/".
@@ -67,6 +70,7 @@ type Handler struct {
 	lifetime    time.Duration
 	now         func() time.Time
 	log         *slog.Logger
+	editorCSP   string
 }
 
 // New validates cfg and returns a Handler. It performs no network I/O.
@@ -98,6 +102,11 @@ func New(cfg Config) (*Handler, error) {
 		return nil, err
 	}
 	h := &Handler{cfg: cfg, keys: k, lifetime: cfg.SessionLifetime, now: cfg.Now, log: cfg.Logger}
+	tileSrc := cfg.TileImgSrc
+	if tileSrc == "" {
+		tileSrc = DefaultTileImgSrc
+	}
+	h.editorCSP = buildEditorCSP(tileSrc)
 	h.origin = u.Scheme + "://" + u.Host
 	h.redirectURI = h.origin + "/auth/callback"
 	if h.lifetime <= 0 {

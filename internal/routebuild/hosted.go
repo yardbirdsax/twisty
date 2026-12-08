@@ -115,8 +115,13 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 			Scopes:       []string{"openid", "email"},
 		}
 	}
+	tileSrc, err := tileImgSrc(p.TileURL)
+	if err != nil {
+		return nil, err
+	}
 	h, err := hostedauth.New(hostedauth.Config{
 		Provider:        prov,
+		TileImgSrc:      tileSrc,
 		PublicURL:       p.PublicURL,
 		CookieKey:       key,
 		AccountKey:      accountKey,

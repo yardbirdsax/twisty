@@ -1,15 +1,10 @@
 package geocode
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yardbirdsax/twisty/internal/geo"
 )
@@ -17,8 +12,6 @@ import (
 // Quiet suppresses the stdout confirmation lines, which carry the user's query.
 // Hosted mode sets it so request text never reaches the logs.
 var Quiet bool
-
-var defaultClient = &http.Client{Timeout: 10 * time.Second}
 
 // Result holds a resolved geographic location.
 type Result struct {
@@ -91,7 +84,7 @@ func printf(format string, args ...any) {
 // printing confirmation or disambiguation output to stdout.
 func processNominatimResults(results []nominatimResult, address, label string) (Result, error) {
 	if len(results) == 0 {
-		return Result{}, fmt.Errorf("could not geocode %s %q — no results found", label, address)
+		return Result{}, fmt.Errorf("could not geocode %s %q — %w", label, address, ErrNoResults)
 	}
 
 	best := results[0]
@@ -122,104 +115,28 @@ func processNominatimResults(results []nominatimResult, address, label string) (
 // best result. It prints resolution or disambiguation output to stdout.
 // label is "Origin" or "Destination" for display purposes.
 func Geocode(address, label string) (Result, error) {
-	return GeocodeWithURL(address, label, "https://nominatim.openstreetmap.org")
+	return Default.Geocode(address, label)
 }
 
 // GeocodeWithURL is like Geocode but allows overriding the Nominatim base URL.
-// Prints disambiguation output to stdout (same as Geocode).
 func GeocodeWithURL(address, label, baseURL string) (Result, error) {
-	reqURL := baseURL + "/search?q=" + url.QueryEscape(address) + "&format=jsonv2&limit=5"
-	req, err := http.NewRequest(http.MethodGet, reqURL, nil)
-	if err != nil {
-		return Result{}, fmt.Errorf("creating request: %w", err)
-	}
-	req.Header.Set("User-Agent", "twisty/1.0")
-
-	resp, err := defaultClient.Do(req)
-	if err != nil {
-		return Result{}, fmt.Errorf("geocoding %s %q: %w", label, address, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("geocoding %s %q: nominatim returned %s", label, address, resp.Status)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return Result{}, fmt.Errorf("reading response: %w", err)
-	}
-
-	var results []nominatimResult
-	if err := json.Unmarshal(body, &results); err != nil {
-		return Result{}, fmt.Errorf("parsing response: %w", err)
-	}
-
-	return processNominatimResults(results, address, label)
-}
-
-// reverseNominatimResult is the JSON shape returned by the Nominatim reverse API.
-type reverseNominatimResult struct {
-	DisplayName string `json:"display_name"`
+	return (&Client{BaseURL: baseURL}).Geocode(address, label)
 }
 
 // ReverseGeocode queries Nominatim for the address at the given coordinates.
 // Returns a Result with DisplayName set; returns an empty DisplayName (not an error)
 // if Nominatim returns no result.
 func ReverseGeocode(lat, lon float64) (Result, error) {
-	return reverseGeocodeWithURL(lat, lon, "https://nominatim.openstreetmap.org")
+	return Default.ReverseGeocode(lat, lon)
 }
 
 // ReverseGeocodeWithURL is like ReverseGeocode but allows overriding the Nominatim base URL.
 func ReverseGeocodeWithURL(lat, lon float64, baseURL string) (Result, error) {
-	return reverseGeocodeWithURL(lat, lon, baseURL)
-}
-
-func reverseGeocodeWithURL(lat, lon float64, baseURL string) (Result, error) {
-	reqURL := baseURL + "/reverse?" + url.Values{
-		"lat":    {strconv.FormatFloat(lat, 'f', -1, 64)},
-		"lon":    {strconv.FormatFloat(lon, 'f', -1, 64)},
-		"format": {"jsonv2"},
-	}.Encode()
-	req, err := http.NewRequest(http.MethodGet, reqURL, nil)
-	if err != nil {
-		return Result{}, fmt.Errorf("creating reverse geocode request: %w", err)
-	}
-	req.Header.Set("User-Agent", "twisty/1.0")
-
-	resp, err := defaultClient.Do(req)
-	if err != nil {
-		return Result{}, fmt.Errorf("reverse geocoding (%.4f, %.4f): %w", lat, lon, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("reverse geocode: nominatim returned %s", resp.Status)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return Result{}, fmt.Errorf("reading reverse geocode response: %w", err)
-	}
-
-	var raw reverseNominatimResult
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return Result{}, fmt.Errorf("parsing reverse geocode response: %w", err)
-	}
-
-	return Result{Lat: lat, Lon: lon, DisplayName: raw.DisplayName}, nil
+	return (&Client{BaseURL: baseURL}).ReverseGeocode(lat, lon)
 }
 
 // Resolve classifies the input and either returns parsed coords directly
 // or calls Geocode. label is "Origin" or "Destination".
 func Resolve(input, label string) (Result, error) {
-	isCoord, lat, lon, err := Classify(input)
-	if err != nil {
-		return Result{}, err
-	}
-	if isCoord {
-		printf("%s: %g, %g (coordinates, no geocoding)\n", label, lat, lon)
-		return Result{Lat: lat, Lon: lon}, nil
-	}
-	return Geocode(input, label)
+	return Default.Resolve(input, label)
 }

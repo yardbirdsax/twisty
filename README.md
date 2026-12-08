@@ -269,6 +269,11 @@ twisty build --address <address> [flags]
 | `--cache-dir string` | `~/.twisty/cache/overpass/` | Overpass tile cache directory |
 | `--tile-size float` | `0.1` | Tile size in degrees |
 | `--fetch-delay string` | `1s` | Delay between tile fetches (e.g. `500ms`, `2s`) |
+| `--nominatim-url string` | `https://nominatim.openstreetmap.org` | Nominatim geocoding API. Requests are limited to about 1/s and cached for 10 minutes |
+| `--nominatim-contact string` | | Contact address added to the Nominatim User-Agent (the public instance's usage policy asks for one) |
+| `--geocode-bounds string` | | Restrict address search to `minLon,minLat,maxLon,maxLat`. With `--hosted` the default is Pennsylvania |
+| `--tile-url string` | OpenStreetMap | Map tile URL template with `{z}`, `{x}`, `{y}` and optionally `{s}` |
+| `--tile-attribution string` | OpenStreetMap contributors | Attribution (HTML) shown on the map |
 | `--v` | false | Verbose logging to stderr |
 
 ### Example

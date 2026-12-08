@@ -187,7 +187,7 @@ func TestReverseGeocode_Success(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	result, err := reverseGeocodeWithURL(40.1234, -76.5678, srv.URL)
+	result, err := ReverseGeocodeWithURL(40.1234, -76.5678, srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestReverseGeocode_NoResult(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	result, err := reverseGeocodeWithURL(0, 0, srv.URL)
+	result, err := ReverseGeocodeWithURL(0, 0, srv.URL)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -972,7 +972,7 @@ func TestHandleGeocode_success(t *testing.T) {
 	}))
 	defer nominatimSrv.Close()
 
-	srv := &buildServer{nominatimBase: nominatimSrv.URL}
+	srv := &buildServer{geocoder: &geocode.Client{BaseURL: nominatimSrv.URL}}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/api/geocode?q=123+Main+St", nil)
 	srv.handleGeocode(w, r)
@@ -1003,7 +1003,7 @@ func TestHandleGeocode_noResults(t *testing.T) {
 	}))
 	defer nominatimSrv.Close()
 
-	srv := &buildServer{nominatimBase: nominatimSrv.URL}
+	srv := &buildServer{geocoder: &geocode.Client{BaseURL: nominatimSrv.URL}}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/api/geocode?q=nowhere", nil)
 	srv.handleGeocode(w, r)
@@ -1050,7 +1050,7 @@ func TestHandleReverseGeocode_success(t *testing.T) {
 	}))
 	defer nominatimSrv.Close()
 
-	srv := &buildServer{nominatimBase: nominatimSrv.URL}
+	srv := &buildServer{geocoder: &geocode.Client{BaseURL: nominatimSrv.URL}}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/api/reverse-geocode?lat=40.1234&lon=-76.5678", nil)
 	srv.handleReverseGeocode(w, r)
@@ -1076,7 +1076,7 @@ func TestHandleReverseGeocode_noResult(t *testing.T) {
 	}))
 	defer nominatimSrv.Close()
 
-	srv := &buildServer{nominatimBase: nominatimSrv.URL}
+	srv := &buildServer{geocoder: &geocode.Client{BaseURL: nominatimSrv.URL}}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/api/reverse-geocode?lat=0&lon=0", nil)
 	srv.handleReverseGeocode(w, r)
