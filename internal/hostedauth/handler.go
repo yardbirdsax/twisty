@@ -36,6 +36,10 @@ type Config struct {
 	// Authorize decides whether a verified identity may sign in (the invite
 	// allowlist, YOBR-41). Nil allows everyone the IdP verified.
 	Authorize func(Identity) error
+	// Revalidate is called by Validate for every otherwise-valid session, so
+	// access can end mid-session (allowlist removal or expiry, YOBR-41). Nil
+	// accepts every session.
+	Revalidate func(Session) error
 	// Epoch returns the current revocation epoch stamped into new sessions and
 	// compared by Validate. Nil means a constant 0.
 	Epoch func() int64
@@ -141,6 +145,11 @@ func (h *Handler) Validate(r *http.Request) (Session, error) {
 	if s.Epoch != h.epoch() {
 		return Session{}, errors.New("session revoked")
 	}
+	if h.cfg.Revalidate != nil {
+		if err := h.cfg.Revalidate(s); err != nil {
+			return Session{}, fmt.Errorf("session revoked: %w", err)
+		}
+	}
 	return s, nil
 }
 
@@ -234,7 +243,7 @@ func (h *Handler) complete(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	now := h.now()
-	value, err := h.keys.sealSession(Session{Sub: id.Subject, IAT: now.Unix(), EXP: now.Add(h.lifetime).Unix(), Epoch: h.epoch()})
+	value, err := h.keys.sealSession(Session{Sub: id.Subject, Email: id.Email, IAT: now.Unix(), EXP: now.Add(h.lifetime).Unix(), Epoch: h.epoch()})
 	if err != nil {
 		return err
 	}
