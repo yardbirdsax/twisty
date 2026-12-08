@@ -4,11 +4,12 @@ package routebuild
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"net"
@@ -33,6 +34,15 @@ import (
 
 //go:embed static/statusManager.js
 var statusManagerJS string
+
+//go:embed static/bindings.js
+var bindingsJS string
+
+// staticFS holds the files served under /static/: the vendored Leaflet and the
+// editor scripts, so the hosted page loads no script from another origin.
+//
+//go:embed static/vendor static/statusManager.js static/build.js static/bindings.js
+var staticFS embed.FS
 
 //go:embed static/build.html
 var buildHTML string
@@ -212,6 +222,8 @@ func (s *buildServer) newMux() *http.ServeMux {
 	mux.HandleFunc("/api/refresh-viewport", s.handleRefreshViewport)
 	mux.HandleFunc("/api/geocode", s.handleGeocode)
 	mux.HandleFunc("/api/reverse-geocode", s.handleReverseGeocode)
+	mux.HandleFunc("/static/config.js", s.handleConfigJS)
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(staticSubFS())))
 	return mux
 }
 
@@ -346,23 +358,50 @@ func jsString(v, def string) string {
 	return string(b)
 }
 
+func staticSubFS() fs.FS {
+	sub, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// configJS is the script that sets window.TWISTY_CONFIG for the editor page.
+func (s *buildServer) configJS() string {
+	return fmt.Sprintf(
+		"window.TWISTY_CONFIG={lat:%.6f,lon:%.6f,scorePerKmMax:%g,scoreMax:%g,hosted:%t,tileUrl:%s,tileAttribution:%s};",
+		s.center.Lat, s.center.Lon, quality.DefaultMaxCurvaturePerKm, quality.DefaultMaxCurvature, s.hosted,
+		jsString(s.tileURL, DefaultTileURL), jsString(s.tileAttrib, DefaultTileAttribution),
+	)
+}
+
+func (s *buildServer) handleConfigJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	_, _ = w.Write([]byte(s.configJS()))
+}
+
 func (s *buildServer) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	debugMode := r.URL.Query().Get("debug") == "1"
-	var debugSnippet string
-	if debugMode {
-		debugSnippet = buildHTMLDebugSnippet
+	// The hosted CSP forbids inline scripts, so hosted pages reference the
+	// scripts under /static/ instead of inlining them.
+	var debugSnippet, scripts string
+	if s.hosted {
+		scripts = `<script src="/static/config.js"></script>
+<script src="/static/statusManager.js"></script>
+<script src="/static/build.js"></script>
+<script src="/static/bindings.js"></script>`
+	} else {
+		if r.URL.Query().Get("debug") == "1" {
+			debugSnippet = buildHTMLDebugSnippet
+		}
+		scripts = fmt.Sprintf("<script>%s</script>\n<script>%s</script>\n<script>%s</script>\n<script>%s</script>",
+			s.configJS(), statusManagerJS, buildJS, bindingsJS)
 	}
-	configScript := fmt.Sprintf(
-		"<script>window.TWISTY_CONFIG={lat:%.6f,lon:%.6f,scorePerKmMax:%g,scoreMax:%g,hosted:%t,tileUrl:%s,tileAttribution:%s};</script>",
-		s.center.Lat, s.center.Lon, quality.DefaultMaxCurvaturePerKm, quality.DefaultMaxCurvature, s.hosted,
-		jsString(s.tileURL, DefaultTileURL), jsString(s.tileAttrib, DefaultTileAttribution),
-	)
-	html := fmt.Sprintf(buildHTML, debugSnippet, configScript, statusManagerJS, buildJS)
+	html := fmt.Sprintf(buildHTML, debugSnippet, scripts)
 	w.Write([]byte(html))
 }
 

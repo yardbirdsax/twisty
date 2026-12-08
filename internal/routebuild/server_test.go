@@ -829,10 +829,10 @@ func TestHandleIndex_rendersSaveLoadButtons(t *testing.T) {
 	body := w.Body.String()
 
 	checks := []string{
-		`id="btn-save" onclick="saveRoute()"`,
-		`id="btn-load" onclick="loadRoute()"`,
+		`id="btn-save"`,
+		`id="btn-load"`,
 		`type="file" id="file-input"`,
-		`onchange="onFileSelected(event)"`,
+		`bindControl('file-input', 'change'`,
 	}
 	for _, c := range checks {
 		if !strings.Contains(body, c) {
@@ -952,7 +952,8 @@ func TestHandleIndex_rendersRefreshScoreButton(t *testing.T) {
 
 	checks := []string{
 		`id="btn-refresh-score"`,
-		`onclick="requestViewportScore()"`,
+		`id="btn-refresh-score"`,
+		`bindControl('btn-refresh-score'`,
 		`requestViewportScore`,
 		`pollViewportScore`,
 		`/api/score/viewport`,

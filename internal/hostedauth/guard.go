@@ -72,9 +72,9 @@ func (p Policy) Merge(others ...map[string]Rule) Policy {
 const DefaultTileImgSrc = "https://*.tile.openstreetmap.org"
 
 func buildEditorCSP(tileImgSrc string) string {
-	return "default-src 'none'; script-src 'self' 'unsafe-inline' https://unpkg.com; " +
-		"style-src 'self' 'unsafe-inline' https://unpkg.com; " +
-		"img-src 'self' data: https://unpkg.com " + tileImgSrc + "; " +
+	return "default-src 'none'; script-src 'self'; " +
+		"style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data: " + tileImgSrc + "; " +
 		"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 
@@ -159,5 +159,5 @@ func setSecurityHeaders(w http.ResponseWriter, csp string) {
 	hd.Set("Content-Security-Policy", csp)
 	hd.Set("X-Frame-Options", "DENY")
 	hd.Set("X-Content-Type-Options", "nosniff")
-	hd.Set("Referrer-Policy", "no-referrer")
+	hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 }
