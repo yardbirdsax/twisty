@@ -37,5 +37,10 @@ func (s *buildServer) hostedMux(h *hostedauth.Handler) *http.ServeMux {
 
 // hostedHandler is the guarded handler served on the public listener.
 func (s *buildServer) hostedHandler(h *hostedauth.Handler, role func(hostedauth.Session) string) http.Handler {
+	// Open segment streams re-validate the session (expiry, allowlist, epoch).
+	s.sessionCheck = func(r *http.Request) error {
+		_, err := h.Validate(r)
+		return err
+	}
 	return h.Guard(s.hostedMux(h), hostedPolicy, role)
 }
