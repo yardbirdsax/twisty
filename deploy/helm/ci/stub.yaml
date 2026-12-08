@@ -1,0 +1,36 @@
+# Stand-in for Valhalla and Overpass so /readyz can pass in kind.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stub
+data:
+  default.conf: |
+    server {
+      listen 80;
+      default_type application/json;
+      location / { return 200 '[{"edges":[{"distance":1}]}]'; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stub
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: stub}}
+  template:
+    metadata: {labels: {app: stub}}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+          volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]
+      volumes: [{name: conf, configMap: {name: stub}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stub
+spec:
+  selector: {app: stub}
+  ports: [{port: 80}]

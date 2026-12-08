@@ -1,0 +1,43 @@
+image:
+  repository: ghcr.io/yardbirdsax/twisty
+  # Defaults to the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Externally visible https origin, e.g. https://twisty.example (required).
+publicUrl: ""
+
+# Map center for the initial view: an address or "lat,lon".
+address: "40.2732,-76.8867"
+
+oidc:
+  # Empty uses the app default (Google).
+  issuer: ""
+  clientId: ""
+
+# Name of an existing Secret (required) with the keys:
+#   oidc-client-secret, oidc-cookie-key, oidc-account-key, invites.toml
+# It is mounted as a directory so invites.toml edits hot reload.
+existingSecret: ""
+
+# Empty uses the app default.
+valhallaUrl: ""
+overpassUrl: ""
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls: []
+  annotations: {}
+
+persistence:
+  enabled: false
+  # No default baked in: empty uses the cluster default storage class.
+  storageClass: ""
+  size: 10Gi
+
+networkPolicy:
+  enabled: false
+
+resources: {}
