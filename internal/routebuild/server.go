@@ -107,21 +107,7 @@ func Run(p Params) error {
 	srv.tileSet() // build eagerly so it's ready before the broadcaster starts
 	go srv.runTileSSEBroadcaster()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", srv.handleIndex)
-	mux.HandleFunc("/api/route-leg", srv.handleRouteLeg)
-	mux.HandleFunc("/api/health", srv.handleHealth)
-	mux.HandleFunc("/api/score", srv.handleScore)
-	mux.HandleFunc("/api/score/viewport", srv.handleViewportScore)
-	mux.HandleFunc("/api/export", srv.handleExport)
-	mux.HandleFunc("/api/segments", srv.handleSegments)
-	mux.HandleFunc("/api/segments/stream", srv.handleSegmentsStream)
-	mux.HandleFunc("/api/road-segments", srv.handleRoadSegments)
-	mux.HandleFunc("/api/tiles", srv.handleTiles)
-	mux.HandleFunc("/api/debug/tiles", srv.handleDebugTiles)
-	mux.HandleFunc("/api/refresh-viewport", srv.handleRefreshViewport)
-	mux.HandleFunc("/api/geocode", srv.handleGeocode)
-	mux.HandleFunc("/api/reverse-geocode", srv.handleReverseGeocode)
+	mux := srv.newMux()
 
 	addr := fmt.Sprintf("127.0.0.1:%d", p.Port)
 	ln, err := net.Listen("tcp", addr)
@@ -135,6 +121,28 @@ func Run(p Params) error {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", h.Message)
 	}
 	return http.Serve(ln, diag.LoggingMiddleware(mux))
+}
+
+// newMux registers every route the build server serves. Each pattern added
+// here needs a rule in hostedPolicy; TestHostedPolicyCoversEveryRoute fails
+// otherwise.
+func (s *buildServer) newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/api/route-leg", s.handleRouteLeg)
+	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/score", s.handleScore)
+	mux.HandleFunc("/api/score/viewport", s.handleViewportScore)
+	mux.HandleFunc("/api/export", s.handleExport)
+	mux.HandleFunc("/api/segments", s.handleSegments)
+	mux.HandleFunc("/api/segments/stream", s.handleSegmentsStream)
+	mux.HandleFunc("/api/road-segments", s.handleRoadSegments)
+	mux.HandleFunc("/api/tiles", s.handleTiles)
+	mux.HandleFunc("/api/debug/tiles", s.handleDebugTiles)
+	mux.HandleFunc("/api/refresh-viewport", s.handleRefreshViewport)
+	mux.HandleFunc("/api/geocode", s.handleGeocode)
+	mux.HandleFunc("/api/reverse-geocode", s.handleReverseGeocode)
+	return mux
 }
 
 type buildServer struct {
