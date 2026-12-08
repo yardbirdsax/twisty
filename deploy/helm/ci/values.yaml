@@ -5,6 +5,8 @@ oidc:
   clientId: ci-client
   # Fake issuer: discovery is lazy, so the login page renders without it.
   issuer: https://issuer.invalid
+geo:
+  enabled: false
 valhallaUrl: http://stub
 overpassUrl: http://stub
 image:

@@ -27,6 +27,7 @@ jobs:
           helm template t deploy/helm/twisty -f deploy/helm/ci/values.yaml \
             --set ingress.enabled=true --set ingress.host=twisty.example \
             --set persistence.enabled=true --set networkPolicy.enabled=true \
+            --set geo.enabled=true \
             | kubeconform -strict -summary
       - uses: docker/setup-buildx-action@v3
       - name: Build image for kind

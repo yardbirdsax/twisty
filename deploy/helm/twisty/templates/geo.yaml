@@ -1,0 +1,200 @@
+{{- if .Values.geo.enabled }}
+{{- $region := .Values.geo.region }}
+{{- $pbf := printf "https://download.geofabrik.de/%s-latest.osm.pbf" $region }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-valhalla
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: twisty-valhalla
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - port: 8002
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-valhalla
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ .Release.Name }}-valhalla
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: twisty-valhalla
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: twisty-valhalla
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      initContainers:
+        # Builds tiles from the extract on the first start only; the marker
+        # file makes every later start (upgrade, rollback, reschedule) a no-op.
+        - name: import
+          image: {{ .Values.geo.valhalla.image | quote }}
+          command:
+            - bash
+            - -ec
+            - |
+              [ -f /data/.imported ] && exit 0
+              rm -rf /data/tiles
+              curl -fsSL -o /data/region.osm.pbf {{ $pbf | quote }}
+              valhalla_build_config --mjolnir-tile-dir /data/tiles \
+                --mjolnir-timezone /data/timezones.sqlite \
+                --mjolnir-admin /data/admins.sqlite > /data/valhalla.json
+              valhalla_build_timezones /data/valhalla.json > /data/timezones.sqlite
+              valhalla_build_admins --config /data/valhalla.json /data/region.osm.pbf
+              valhalla_build_tiles -c /data/valhalla.json /data/region.osm.pbf
+              rm /data/region.osm.pbf
+              touch /data/.imported
+          {{- with .Values.geo.valhalla.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: valhalla
+          image: {{ .Values.geo.valhalla.image | quote }}
+          command: ["valhalla_service", "/data/valhalla.json", "2"]
+          ports:
+            - containerPort: 8002
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: 8002
+          {{- with .Values.geo.valhalla.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.geo.valhalla.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-overpass
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: twisty-overpass
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-overpass
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ .Release.Name }}-overpass
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: twisty-overpass
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: twisty-overpass
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: overpass
+          image: {{ .Values.geo.overpass.image | quote }}
+          # The image imports on first start (guarded by /db/init_done) and
+          # then serves from the same volume, so restarts do not re-import.
+          env:
+            - name: OVERPASS_MODE
+              value: init
+            - name: OVERPASS_PLANET_URL
+              value: {{ $pbf | quote }}
+            - name: OVERPASS_PLANET_PREPROCESS
+              value: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
+            - name: OVERPASS_USE_AREAS
+              value: "false"
+            - name: OVERPASS_META
+              value: "no"
+            - name: OVERPASS_COMPRESSION
+              value: "no"
+            - name: OVERPASS_STOP_AFTER_INIT
+              value: "false"
+          ports:
+            - containerPort: 80
+          # Allows two hours for the import before liveness-style restarts.
+          startupProbe:
+            httpGet:
+              path: /api/status
+              port: 80
+            periodSeconds: 10
+            failureThreshold: 720
+          readinessProbe:
+            httpGet:
+              path: /api/status
+              port: 80
+          {{- with .Values.geo.overpass.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /db
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.geo.overpass.size }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Only Twisty may reach the bundled services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-geo
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [twisty-valhalla, twisty-overpass]
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: [{{ .Release.Name }}]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "twisty.selector" . | nindent 14 }}
+{{- end }}
+{{- end }}

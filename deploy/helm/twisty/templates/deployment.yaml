@@ -43,10 +43,10 @@ spec:
             {{- with .Values.oidc.issuer }}
             - --oidc-issuer={{ . }}
             {{- end }}
-            {{- with .Values.valhallaUrl }}
+            {{- with include "twisty.valhallaUrl" . }}
             - --valhalla-url={{ . }}
             {{- end }}
-            {{- with .Values.overpassUrl }}
+            {{- with include "twisty.overpassUrl" . }}
             - --overpass-url={{ . }}
             {{- end }}
           env:
