@@ -27,6 +27,10 @@ type Session struct {
 	IAT   int64  `json:"iat"`
 	EXP   int64  `json:"exp"`
 	Epoch int64  `json:"epoch"`
+	// Email is the verified address the user signed in with. It lives only in
+	// the encrypted cookie and lets the invite allowlist re-check unpinned
+	// entries on every request without any server-side session store.
+	Email string `json:"email,omitempty"`
 }
 
 // Expiry returns the absolute expiry time.
