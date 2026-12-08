@@ -23,6 +23,7 @@ jobs:
       - name: kubeconform
         run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7
+          export PATH="$(go env GOPATH)/bin:$PATH"
           helm template t deploy/helm/twisty -f deploy/helm/ci/values.yaml \
             --set ingress.enabled=true --set ingress.host=twisty.example \
             --set persistence.enabled=true --set networkPolicy.enabled=true \
@@ -39,8 +40,11 @@ jobs:
         run: deploy/helm/test-kind.sh
       - name: Package and push (tags only)
         if: github.ref_type == 'tag'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           helm package deploy/helm/twisty --version "$version" --app-version "$version"
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "$GITHUB_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm push "twisty-$version.tgz" "$CHART_REPO"

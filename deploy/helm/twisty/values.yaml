@@ -4,7 +4,8 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
-# Externally visible https origin, e.g. https://twisty.example (required).
+# Externally visible https origin: scheme and host only, no path or trailing
+# slash, e.g. https://twisty.example (required; the schema rejects anything else).
 publicUrl: ""
 
 # Map center for the initial view: an address or "lat,lon".

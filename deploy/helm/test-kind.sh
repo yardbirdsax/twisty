@@ -17,7 +17,10 @@ helm install t twisty -f ci/values.yaml --wait --timeout 180s
 kubectl port-forward svc/t 18080:8080 >/dev/null &
 PF=$!
 trap 'kill $PF' EXIT
-sleep 3
+for _ in $(seq 30); do
+  curl -sf -o /dev/null localhost:18080/login && break
+  sleep 1
+done
 test "$(curl -s -o /dev/null -w '%{http_code}' localhost:18080/login)" = 200
 test "$(curl -s -H 'Accept: text/html' -o /dev/null -w '%{http_code} %{redirect_url}' localhost:18080/)" = "302 http://localhost:18080/login"
 
