@@ -156,6 +156,12 @@ type buildServer struct {
 	tileReady     chan quality.Tile
 	broker        *sseBroker
 
+	// sessionCheck is set only in hosted mode. It returns an error once the
+	// caller's session has ended, and an open segments stream calls it every
+	// streamRecheck. Nil means local mode: no check, streams stay open.
+	sessionCheck  func(*http.Request) error
+	streamRecheck time.Duration // zero means streamRecheckDefault
+
 	// tiles is lazily built from the fields above on first use (see
 	// tileSet()) so tests that construct a buildServer{} literal directly
 	// need not know about quality.TileSet. Once built it is reused for the
@@ -980,6 +986,10 @@ func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request)
 	json.NewEncoder(w).Encode(resp)
 }
 
+// streamRecheckDefault is how often an open segments stream re-checks its
+// session in hosted mode: inside the 30–60 s window set by YOBR-44.
+const streamRecheckDefault = 30 * time.Second
+
 func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -995,10 +1005,29 @@ func (s *buildServer) handleSegmentsStream(w http.ResponseWriter, r *http.Reques
 	ch := s.broker.subscribe()
 	defer s.broker.unsubscribe(ch)
 
+	// Hosted mode only: re-check the session while the stream is open so
+	// expiry or revocation closes it (YOBR-44). Local mode leaves recheck nil,
+	// so that select case never fires.
+	var recheck <-chan time.Time
+	if s.sessionCheck != nil {
+		interval := s.streamRecheck
+		if interval <= 0 {
+			interval = streamRecheckDefault
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		recheck = ticker.C
+	}
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-recheck:
+			if err := s.sessionCheck(r); err != nil {
+				slog.Info("segments stream closed: session ended", "err", err)
+				return
+			}
 		case msg := <-ch:
 			w.Write(msg) //nolint:errcheck
 			flusher.Flush()
