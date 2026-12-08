@@ -52,12 +52,34 @@ type Params struct {
 	ValhallaURL string // base URL for the Valhalla routing API
 	PprofAddr   string // loopback address for the pprof server; "off" disables it
 	DiagDir     string // where automatic high-CPU captures are written
+
+	// Hosted turns on invite-only OIDC sign-in (see hosted.go). The fields
+	// below are used only when Hosted is set, and are rejected otherwise.
+	Hosted           bool
+	PublicURL        string        // externally visible https origin; the OIDC redirect URI derives from it
+	OIDCIssuer       string        // empty means Google
+	OIDCClientID     string
+	OIDCClientSecret string
+	CookieKey        string        // base64 of 32 random bytes
+	InvitesPath      string        // invite allowlist file
+	SessionLifetime  time.Duration // zero means hostedauth.DefaultSessionLifetime
+	ListenAddr       string        // public listener
+	AdminAddr        string        // private listener: health, pprof, debug
+	AllowPublicAdmin bool          // permit a non-loopback admin address
 }
 
 // Run starts the route-build web server and blocks until it exits.
 func Run(p Params) error {
 	if p.Address == "" {
 		return fmt.Errorf("--address is required")
+	}
+	// Hosted mode fails closed before any network or listener work.
+	var hosted *hostedRuntime
+	if p.Hosted || p.hostedFlagsSet() {
+		var err error
+		if hosted, err = newHostedRuntime(p); err != nil {
+			return err
+		}
 	}
 
 	if p.Verbose {
@@ -66,11 +88,14 @@ func Run(p Params) error {
 		})))
 	}
 
-	_, stopPprof, err := diag.StartPprof(p.PprofAddr, os.Stderr)
-	if err != nil {
-		return err
+	// Hosted mode serves pprof on the private admin listener instead.
+	if hosted == nil {
+		_, stopPprof, err := diag.StartPprof(p.PprofAddr, os.Stderr)
+		if err != nil {
+			return err
+		}
+		defer stopPprof()
 	}
-	defer stopPprof()
 	diagDir := p.DiagDir
 	if diagDir == "" {
 		home, _ := os.UserHomeDir()
@@ -106,6 +131,10 @@ func Run(p Params) error {
 	}
 	srv.tileSet() // build eagerly so it's ready before the broadcaster starts
 	go srv.runTileSSEBroadcaster()
+
+	if hosted != nil {
+		return hosted.serve(srv, center)
+	}
 
 	mux := srv.newMux()
 
