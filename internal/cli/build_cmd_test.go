@@ -53,16 +53,17 @@ func TestBuildCmd_hostedFlagsFailClosed(t *testing.T) {
 func TestApplyHostedEnv(t *testing.T) {
 	t.Setenv("TWISTY_OIDC_CLIENT_SECRET", "s")
 	t.Setenv("TWISTY_OIDC_COOKIE_KEY", "k")
+	t.Setenv("TWISTY_OIDC_ACCOUNT_KEY", "a")
 
 	plain := routebuild.Params{Address: "x"}
 	applyHostedEnv(&plain)
-	if plain.OIDCClientSecret != "" || plain.CookieKey != "" {
+	if plain.OIDCClientSecret != "" || plain.CookieKey != "" || plain.AccountKey != "" {
 		t.Fatalf("plain build read hosted env: %+v", plain)
 	}
 
 	hosted := routebuild.Params{Address: "x", Hosted: true}
 	applyHostedEnv(&hosted)
-	if hosted.OIDCClientSecret != "s" || hosted.CookieKey != "k" {
+	if hosted.OIDCClientSecret != "s" || hosted.CookieKey != "k" || hosted.AccountKey != "a" {
 		t.Fatalf("hosted build ignored env: %+v", hosted)
 	}
 

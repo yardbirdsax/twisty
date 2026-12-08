@@ -5,9 +5,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/yardbirdsax/twisty/internal/diag"
-	"github.com/yardbirdsax/twisty/internal/routebuild"
 	"github.com/yardbirdsax/twisty/internal/quality"
 	"github.com/yardbirdsax/twisty/internal/route"
+	"github.com/yardbirdsax/twisty/internal/routebuild"
 )
 
 func newBuildCmd() *cobra.Command {
@@ -41,6 +41,7 @@ func newBuildCmd() *cobra.Command {
 	f.StringVar(&p.OIDCClientID, "oidc-client-id", "", "Hosted: OIDC client ID")
 	f.StringVar(&p.OIDCClientSecret, "oidc-client-secret", "", "Hosted: OIDC client secret (prefer env TWISTY_OIDC_CLIENT_SECRET)")
 	f.StringVar(&p.CookieKey, "oidc-cookie-key", "", "Hosted: base64 of 32 random bytes for session cookies (prefer env TWISTY_OIDC_COOKIE_KEY)")
+	f.StringVar(&p.AccountKey, "oidc-account-key", "", "Hosted: base64 of 32 random bytes, separate from the cookie key, for opaque account ids (prefer env TWISTY_OIDC_ACCOUNT_KEY)")
 	f.StringVar(&p.InvitesPath, "invites", "", "Hosted: invite allowlist file (must contain at least one entry)")
 	f.DurationVar(&p.SessionLifetime, "session-lifetime", 0, "Hosted: absolute session lifetime (default 12h)")
 	f.StringVar(&p.ListenAddr, "listen", "", "Hosted: public listen address, e.g. :8080")
@@ -61,5 +62,8 @@ func applyHostedEnv(p *routebuild.Params) {
 	}
 	if p.CookieKey == "" {
 		p.CookieKey = os.Getenv("TWISTY_OIDC_COOKIE_KEY")
+	}
+	if p.AccountKey == "" {
+		p.AccountKey = os.Getenv("TWISTY_OIDC_ACCOUNT_KEY")
 	}
 }

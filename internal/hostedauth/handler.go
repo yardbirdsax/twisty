@@ -30,6 +30,9 @@ type Config struct {
 	PublicURL string
 	// CookieKey is the 32-byte secret for session and login cookies.
 	CookieKey []byte
+	// AccountKey is the 32-byte HMAC key for opaque account ids. It is separate
+	// from CookieKey, so rotating either leaves the other's output unchanged.
+	AccountKey []byte
 	// SessionLifetime is the absolute session lifetime. Zero means
 	// DefaultSessionLifetime. There is no sliding renewal.
 	SessionLifetime time.Duration
@@ -86,6 +89,9 @@ func New(cfg Config) (*Handler, error) {
 	}
 	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return nil, fmt.Errorf("public URL %q must be an origin only (no path, query, fragment or userinfo)", cfg.PublicURL)
+	}
+	if len(cfg.AccountKey) != 32 {
+		return nil, fmt.Errorf("account key must be 32 bytes, got %d", len(cfg.AccountKey))
 	}
 	k, err := deriveKeys(cfg.CookieKey)
 	if err != nil {
@@ -156,7 +162,7 @@ func (h *Handler) Validate(r *http.Request) (Session, error) {
 // AccountID returns the session's opaque account id, HMAC(key, iss|sub). It is
 // stable for an account across sessions and never reveals the raw subject.
 func (h *Handler) AccountID(s Session) string {
-	return h.keys.accountID(h.cfg.Provider.Issuer, s.Sub)
+	return accountID(h.cfg.AccountKey, h.cfg.Provider.Issuer, s.Sub)
 }
 
 // Account answers GET /api/session with the signed-in account's opaque id. A

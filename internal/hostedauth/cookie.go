@@ -44,11 +44,11 @@ type flowState struct {
 }
 
 // keys holds subkeys derived from the single 32-byte cookie key, so one secret
-// is configured but sessions, flow cookies and account ids never share a key.
+// is configured but sessions and flow cookies never share a key. Account ids use
+// their own key (Config.AccountKey) so rotating the cookie key leaves them alone.
 type keys struct {
 	session cipher.AEAD
 	flow    []byte
-	account []byte
 }
 
 func deriveKeys(master []byte) (*keys, error) {
@@ -68,13 +68,13 @@ func deriveKeys(master []byte) (*keys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &keys{session: gcm, flow: derive("twisty flow v1"), account: derive("twisty account v1")}, nil
+	return &keys{session: gcm, flow: derive("twisty flow v1")}, nil
 }
 
 // accountID is the opaque, stable id for an account: HMAC(key, iss|sub). It is
 // the only account identifier the browser ever sees.
-func (k *keys) accountID(issuer, sub string) string {
-	m := hmac.New(sha256.New, k.account)
+func accountID(key []byte, issuer, sub string) string {
+	m := hmac.New(sha256.New, key)
 	m.Write([]byte(issuer + "|" + sub))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
