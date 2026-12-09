@@ -216,22 +216,40 @@ func parseTrustedProxies(cidrs []string) ([]*net.IPNet, error) {
 	return nets, nil
 }
 
-// trustProxyClientIP replaces r.RemoteAddr with the CF-Connecting-IP value when
-// the request's immediate peer is inside a trusted proxy CIDR. From any other
-// peer, or with an empty list, the header is ignored. X-Forwarded-For is never
-// read. It must wrap the logging middleware so logs see the resolved address.
+// trustProxyClientIP replaces r.RemoteAddr with the client address from
+// X-Forwarded-For when the request's immediate peer is inside a trusted proxy
+// CIDR. From any other peer, or with an empty list, the header is ignored. It
+// must wrap the logging middleware so logs see the resolved address.
 func trustProxyClientIP(trusted []*net.IPNet, next http.Handler) http.Handler {
 	if len(trusted) == 0 {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if peerTrusted(trusted, r.RemoteAddr) {
-			if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); ip != nil {
-				r.RemoteAddr = ip.String()
+			if ip := clientFromForwardedFor(trusted, r.Header.Get("X-Forwarded-For")); ip != "" {
+				r.RemoteAddr = ip
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// clientFromForwardedFor walks the chain from the right, skipping trusted
+// proxies, and returns the first other address. Entries further left can be
+// forged by the client, so they are never reached. An unparseable entry, or a
+// chain made only of trusted proxies, returns "" so the peer address stays.
+func clientFromForwardedFor(trusted []*net.IPNet, header string) string {
+	hops := strings.Split(header, ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip := net.ParseIP(strings.TrimSpace(hops[i]))
+		if ip == nil {
+			return ""
+		}
+		if !ipTrusted(trusted, ip) {
+			return ip.String()
+		}
+	}
+	return ""
 }
 
 func peerTrusted(trusted []*net.IPNet, remoteAddr string) bool {
@@ -240,9 +258,10 @@ func peerTrusted(trusted []*net.IPNet, remoteAddr string) bool {
 		return false
 	}
 	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
+	return ip != nil && ipTrusted(trusted, ip)
+}
+
+func ipTrusted(trusted []*net.IPNet, ip net.IP) bool {
 	for _, n := range trusted {
 		if n.Contains(ip) {
 			return true

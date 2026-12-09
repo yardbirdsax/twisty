@@ -7,18 +7,22 @@ import (
 )
 
 func TestTrustProxyClientIP(t *testing.T) {
+	trusted := []string{"10.0.0.0/8"}
 	tests := []struct {
 		name    string
 		trusted []string
 		peer    string
-		cf, xff string
+		xff     string
 		want    string
 	}{
-		{"trusted peer honors header", []string{"10.0.0.0/8"}, "10.1.2.3:5555", "203.0.113.9", "", "203.0.113.9"},
-		{"untrusted peer ignores header", []string{"10.0.0.0/8"}, "198.51.100.7:5555", "203.0.113.9", "", "198.51.100.7:5555"},
-		{"empty list ignores header", nil, "10.1.2.3:5555", "203.0.113.9", "", "10.1.2.3:5555"},
-		{"X-Forwarded-For never used", []string{"10.0.0.0/8"}, "10.1.2.3:5555", "", "203.0.113.9", "10.1.2.3:5555"},
-		{"invalid header keeps peer", []string{"10.0.0.0/8"}, "10.1.2.3:5555", "not-an-ip", "", "10.1.2.3:5555"},
+		{"trusted peer honors header", trusted, "10.1.2.3:5555", "203.0.113.9", "203.0.113.9"},
+		{"untrusted peer ignores header", trusted, "198.51.100.7:5555", "203.0.113.9", "198.51.100.7:5555"},
+		{"empty list ignores header", nil, "10.1.2.3:5555", "203.0.113.9", "10.1.2.3:5555"},
+		{"forged leftmost entry skipped", trusted, "10.1.2.3:5555", "1.1.1.1, 203.0.113.9", "203.0.113.9"},
+		{"trusted hops skipped", trusted, "10.1.2.3:5555", "203.0.113.9, 10.4.4.4", "203.0.113.9"},
+		{"only trusted hops keeps peer", trusted, "10.1.2.3:5555", "10.4.4.4", "10.1.2.3:5555"},
+		{"invalid entry keeps peer", trusted, "10.1.2.3:5555", "203.0.113.9, not-an-ip", "10.1.2.3:5555"},
+		{"missing header keeps peer", trusted, "10.1.2.3:5555", "", "10.1.2.3:5555"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -30,9 +34,6 @@ func TestTrustProxyClientIP(t *testing.T) {
 			h := trustProxyClientIP(nets, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.RemoteAddr }))
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			req.RemoteAddr = tc.peer
-			if tc.cf != "" {
-				req.Header.Set("CF-Connecting-IP", tc.cf)
-			}
 			if tc.xff != "" {
 				req.Header.Set("X-Forwarded-For", tc.xff)
 			}

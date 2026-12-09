@@ -100,7 +100,7 @@ type Params struct {
 	AllowPublicAdmin bool          // permit a non-loopback admin address
 	ProbeAddr        string        // optional health-only listener for kubelet probes; empty disables it
 	Debug            bool          // hosted mode ignores Verbose unless this is set
-	TrustedProxies   []string      // CIDRs allowed to set CF-Connecting-IP; empty ignores the header
+	TrustedProxies   []string      // CIDRs allowed to set X-Forwarded-For; empty ignores the header
 }
 
 // Run starts the route-build web server and blocks until it exits.
