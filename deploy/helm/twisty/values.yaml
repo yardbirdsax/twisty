@@ -22,6 +22,12 @@ oidc:
 # It is mounted as a directory so invites.toml edits hot reload.
 existingSecret: ""
 
+# The invite allowlist as TOML (see the Allowlist docs). When set, it is
+# rendered into a ConfigMap mounted at /etc/twisty-invites and the Secret's
+# invites.toml is ignored. Helm cannot parse TOML, so CI checks it with the app's loader. Empty falls back to
+# invites.toml in the Secret.
+invitesToml: ""
+
 # Valhalla and Overpass bundled in the cluster (ClusterIP only, one StatefulSet
 # each). The first start downloads the Geofabrik extract and imports it, which
 # takes a while; Twisty is not ready (/readyz) until both answer. The data lives

@@ -28,6 +28,11 @@ helm upgrade t twisty -f ci/values.yaml --set resources.requests.cpu=10m --wait 
 helm rollback t 1 --wait --timeout 180s
 test "$(helm history t -o json | grep -o '"revision"' | wc -l | tr -d ' ')" = 3
 
+# invitesToml renders a ConfigMap, mounts it and points --invites at it.
+helm upgrade t twisty -f ci/values.yaml --set-string invitesToml=$'epoch = 1\n[[invite]]\nemail = "b@example.com"\n' --wait --timeout 180s
+kubectl get configmap t-invites -o jsonpath='{.data.invites\.toml}' | grep -q b@example.com
+kubectl get deploy t -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q -- --invites=/etc/twisty-invites/invites.toml
+
 # Fail closed: a missing publicUrl or secret name is rejected at install.
 ! helm install bad twisty -f ci/values.yaml --set publicUrl= --dry-run
 ! helm install bad twisty -f ci/values.yaml --set existingSecret= --dry-run

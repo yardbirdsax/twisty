@@ -1,0 +1,11 @@
+{{- if .Values.invitesToml }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-invites
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+data:
+  invites.toml: |
+    {{- .Values.invitesToml | nindent 4 }}
+{{- end }}

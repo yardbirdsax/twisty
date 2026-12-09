@@ -39,7 +39,7 @@ spec:
             - --address={{ .Values.address }}
             - --public-url={{ .Values.publicUrl }}
             - --oidc-client-id={{ .Values.oidc.clientId }}
-            - --invites=/etc/twisty/invites.toml
+            - --invites={{ ternary "/etc/twisty-invites/invites.toml" "/etc/twisty/invites.toml" (not (empty .Values.invitesToml)) }}
             {{- with .Values.oidc.issuer }}
             - --oidc-issuer={{ . }}
             {{- end }}
@@ -88,12 +88,22 @@ spec:
             - name: secrets
               mountPath: /etc/twisty
               readOnly: true
+            {{- if .Values.invitesToml }}
+            - name: invites
+              mountPath: /etc/twisty-invites
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: /data
       volumes:
         - name: secrets
           secret:
             secretName: {{ .Values.existingSecret }}
+        {{- if .Values.invitesToml }}
+        - name: invites
+          configMap:
+            name: {{ .Release.Name }}-invites
+        {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:
