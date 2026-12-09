@@ -1813,3 +1813,14 @@ test('hosted: an event stream error asks the server whether the session still ex
   assert.ok(h.calls.some(function(c) { return c.url === '/api/session'; }));
   assert.deepEqual(h.replaced, ['/login']);
 });
+
+// --- map renderer ---
+
+test('map uses the canvas renderer so tens of thousands of segments are not SVG paths', function() {
+  var mapOpts;
+  var ctx = makeCtx();
+  var origMap = ctx.L.map;
+  ctx.L.map = function(id, opts) { mapOpts = opts; return origMap(id, opts); };
+  loadBuildJS(ctx);
+  assert.ok(mapOpts && mapOpts.preferCanvas === true);
+});

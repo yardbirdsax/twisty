@@ -1,4 +1,4 @@
-var map = L.map('map').setView([window.TWISTY_CONFIG.lat, window.TWISTY_CONFIG.lon], 13);
+var map = L.map('map', { preferCanvas: true }).setView([window.TWISTY_CONFIG.lat, window.TWISTY_CONFIG.lon], 13);
 L.tileLayer(window.TWISTY_CONFIG.tileUrl, {
     maxZoom: 19,
     attribution: window.TWISTY_CONFIG.tileAttribution
