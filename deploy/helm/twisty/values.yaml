@@ -1,6 +1,7 @@
 image:
   repository: ghcr.io/yardbirdsax/twisty
-  # Defaults to the chart appVersion.
+  # Defaults to the chart appVersion, or "latest" for an unpackaged chart
+  # (appVersion 0.0.0), since no 0.0.0 image is published.
   tag: ""
   pullPolicy: IfNotPresent
 
