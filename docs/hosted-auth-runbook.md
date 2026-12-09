@@ -95,12 +95,11 @@ role = "operator"
 
 [[invite]]
 email = "<friend@example.com>"
-# sub = "<google-sub>"      # optional pin, see "Pin an invite"
 # expires = 2027-01-31      # optional, valid through that day (UTC)
 # role = "user"             # default
 ```
 
-Rules the server enforces: at least one entry or Twisty will not start; `email` must be a bare address (no display name); no duplicate emails or subs; `role` is `user` or `operator`; unknown keys are rejected. Make yourself `operator`: only operators can call `/api/refresh-viewport`, which clears the shared tile cache.
+Rules the server enforces: at least one entry or Twisty will not start; `email` must be a bare address (no display name); no duplicate emails; `role` is `user` or `operator`; unknown keys are rejected. Make yourself `operator`: only operators can call `/api/refresh-viewport`, which clears the shared tile cache.
 
 ### 4b. Create the Secret
 
@@ -226,20 +225,6 @@ A good reload logs `invites: reloaded entries=<n> epoch=<e>`. A bad file logs `i
 
 Add a `[[invite]]` block with their Google account email, update the Secret, confirm the reload. Their first sign-in works with no restart. Emails are matched case-insensitively and the Google account email must be verified.
 
-### Pin an invite
-
-An unpinned entry matches on email. A pinned entry matches on Google's `sub` alone, so a different account with the same email is rejected. Pinning is optional.
-
-Hosted Twisty does **not** currently log a user's `sub` at first login, and `/api/session` only returns an opaque id, so you must get the `sub` another way. Ask the invitee, or:
-
-1. They open <https://developers.google.com/oauthplayground>, pick **Google OAuth2 API v2 > .../auth/userinfo.email** (and `openid`), authorize, click **Exchange authorization code for tokens**.
-2. They send you the `id_token`. It is a signed token, not a password, but treat it as private and delete it afterwards.
-3. Decode locally (never in an online decoder): `echo '<id_token>' | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq .sub`
-
-Add `sub = "<that value>"` to their entry, update the Secret, confirm the reload. The `sub` is the same for the same Google account across all OAuth clients.
-
-**Check:** they can still sign in.
-
 ### Revoke one person
 
 Delete their `[[invite]]` block (or set `expires` to a past date), update the Secret, confirm the reload. The next request from them is rejected, and any open map stream closes within the re-check interval. **Check:** their browser returns to `/login`.
@@ -275,7 +260,7 @@ kubectl -n <ns> rollout status deploy/<release>
 |---|---|
 | Google shows `redirect_uri_mismatch` | Redirect URI in step 3 differs from `publicUrl` + `/auth/callback`. |
 | Google shows "access blocked" or "app not verified" | App still in Testing and the user is not under Test users, or Production needs verification (step 2). |
-| Lands on `/login?error=1` for an invited user | Not in `invites.toml`, expired, pinned to a different `sub`, or email not verified. Check `login rejected` in the logs. |
+| Lands on `/login?error=1` for an invited user | Not in `invites.toml`, expired, or email not verified. Check `login rejected` in the logs. |
 | Pod exits at start | Missing key in the Secret, empty `invites.toml`, or both `X` and `X_FILE` set. The log names the cause. |
 | Map stream drops or never updates | Ingress buffering or timeout (step 5.3). |
 
