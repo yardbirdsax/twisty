@@ -26,6 +26,7 @@ type hostedRuntime struct {
 	admin     string
 	probe     string
 	proxies   []*net.IPNet
+	ipHeader  string
 }
 
 // hostedFlagsSet reports whether any hosted-only setting is present. Setting
@@ -34,13 +35,13 @@ type hostedRuntime struct {
 func (p Params) hostedFlagsSet() bool {
 	return p.PublicURL != "" || p.OIDCIssuer != "" || p.OIDCClientID != "" ||
 		p.OIDCClientSecret != "" || p.CookieKey != "" || p.AccountKey != "" || p.InvitesPath != "" ||
-		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.ProbeAddr != "" || p.Debug || len(p.TrustedProxies) > 0
+		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.ProbeAddr != "" || p.Debug || len(p.TrustedProxies) > 0 || p.ClientIPHeader != ""
 }
 
 // validateHosted names every missing or invalid hosted setting at once.
 func (p Params) validateHosted() error {
 	if !p.Hosted {
-		return errors.New("hosted settings (--public-url, --oidc-*, --invites, --listen, --admin-addr, --allow-public-admin, --probe-addr, --session-lifetime, --trusted-proxy, --debug) require --hosted")
+		return errors.New("hosted settings (--public-url, --oidc-*, --invites, --listen, --admin-addr, --allow-public-admin, --probe-addr, --session-lifetime, --trusted-proxy, --client-ip-header, --debug) require --hosted")
 	}
 	var missing []string
 	for _, f := range []struct{ flag, val string }{
@@ -81,6 +82,9 @@ func (p Params) validateHosted() error {
 	}
 	if _, err := parseTrustedProxies(p.TrustedProxies); err != nil {
 		return err
+	}
+	if (len(p.TrustedProxies) > 0) != (p.ClientIPHeader != "") {
+		return errors.New("--trusted-proxy and --client-ip-header must be set together")
 	}
 	// pprof and tile debugging have no authentication, so the admin listener
 	// stays on loopback unless the operator opts in explicitly.
@@ -141,7 +145,7 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &hostedRuntime{auth: h, allowlist: al, listen: p.ListenAddr, admin: p.AdminAddr, probe: p.ProbeAddr, proxies: proxies}, nil
+	return &hostedRuntime{auth: h, allowlist: al, listen: p.ListenAddr, admin: p.AdminAddr, probe: p.ProbeAddr, proxies: proxies, ipHeader: p.ClientIPHeader}, nil
 }
 
 // adminHandler serves the routes that must never be public: the load-balancer
@@ -217,16 +221,16 @@ func parseTrustedProxies(cidrs []string) ([]*net.IPNet, error) {
 }
 
 // trustProxyClientIP replaces r.RemoteAddr with the client address from
-// X-Forwarded-For when the request's immediate peer is inside a trusted proxy
+// the configured header when the request's immediate peer is inside a trusted proxy
 // CIDR. From any other peer, or with an empty list, the header is ignored. It
 // must wrap the logging middleware so logs see the resolved address.
-func trustProxyClientIP(trusted []*net.IPNet, next http.Handler) http.Handler {
-	if len(trusted) == 0 {
+func trustProxyClientIP(trusted []*net.IPNet, header string, next http.Handler) http.Handler {
+	if len(trusted) == 0 || header == "" {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if peerTrusted(trusted, r.RemoteAddr) {
-			if ip := clientFromForwardedFor(trusted, r.Header.Get("X-Forwarded-For")); ip != "" {
+			if ip := clientFromChain(trusted, strings.Join(r.Header.Values(header), ",")); ip != "" {
 				r.RemoteAddr = ip
 			}
 		}
@@ -234,11 +238,11 @@ func trustProxyClientIP(trusted []*net.IPNet, next http.Handler) http.Handler {
 	})
 }
 
-// clientFromForwardedFor walks the chain from the right, skipping trusted
+// clientFromChain walks the chain from the right, skipping trusted
 // proxies, and returns the first other address. Entries further left can be
 // forged by the client, so they are never reached. An unparseable entry, or a
 // chain made only of trusted proxies, returns "" so the peer address stays.
-func clientFromForwardedFor(trusted []*net.IPNet, header string) string {
+func clientFromChain(trusted []*net.IPNet, header string) string {
 	hops := strings.Split(header, ",")
 	for i := len(hops) - 1; i >= 0; i-- {
 		ip := net.ParseIP(strings.TrimSpace(hops[i]))
@@ -303,7 +307,7 @@ func (h *hostedRuntime) serve(ctx context.Context, srv *buildServer, center geoc
 
 	srv.shutdown = make(chan struct{})
 	publicSrv := newPublicServer(srv.hostedHandler(h.auth, h.allowlist.Role))
-	publicSrv.Handler = trustProxyClientIP(h.proxies, publicSrv.Handler)
+	publicSrv.Handler = trustProxyClientIP(h.proxies, h.ipHeader, publicSrv.Handler)
 	publicSrv.RegisterOnShutdown(func() { close(srv.shutdown) })
 	adminSrv := &http.Server{Handler: srv.adminHandler(), ReadHeaderTimeout: readHeaderTimeout}
 
