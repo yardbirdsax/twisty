@@ -121,6 +121,8 @@ spec:
         app.kubernetes.io/name: twisty-overpass
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      # No pod securityContext: the image entrypoint runs as root to chown /db
+      # and drop to the overpass user, so the chart's non-root settings do not apply.
       containers:
         - name: overpass
           image: {{ .Values.geo.overpass.image | quote }}

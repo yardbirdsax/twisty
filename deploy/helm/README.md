@@ -11,7 +11,8 @@ ready (`/readyz`) until both answer. Set `geo.enabled=false` and `valhallaUrl` /
 The data lives on PVCs (`persistence.storageClass`, or the cluster default).
 Upgrades and rollbacks keep the volumes and never re-import: Valhalla writes a
 `/data/.imported` marker and Overpass writes `/db/init_done`. `helm uninstall`
-leaves the PVCs in place.
+leaves the PVCs in place. `networkPolicy.enabled` defaults to false; turn it on
+to restrict the two services to Twisty pods.
 
 ### Measured Pennsylvania import
 
