@@ -137,13 +137,20 @@ prints exactly `["invites.toml","oidc-account-key","oidc-client-secret","oidc-co
 
 ## 6. Install
 
-Create `values-hosted.yaml` (no secrets in it; the client ID is public):
+Clone the repo and work from its root; every command in this step runs there:
+
+```sh
+git clone https://github.com/yardbirdsax/twisty.git
+cd twisty
+```
+
+Save the following as `values-hosted.yaml` in that root (no secrets in it; the client ID is public). `<client-id>` is the full Client ID copied in step 3, suffix included, e.g. `123456-abc.apps.googleusercontent.com`. Do not add the suffix again.
 
 ```yaml
 publicUrl: <public-url>
 existingSecret: <secret>
 oidc:
-  clientId: <client-id>.apps.googleusercontent.com
+  clientId: <client-id>
   # leave issuer unset: the default is Google
 ingress:
   enabled: true
@@ -157,7 +164,7 @@ persistence:
   enabled: true
 ```
 
-Install:
+Install (chart path `deploy/helm/twisty` is relative to the repo root):
 
 ```sh
 helm upgrade --install <release> deploy/helm/twisty -n <ns> -f values-hosted.yaml --wait --timeout 30m
