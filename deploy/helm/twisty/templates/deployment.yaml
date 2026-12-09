@@ -43,6 +43,12 @@ spec:
             {{- with .Values.oidc.issuer }}
             - --oidc-issuer={{ . }}
             {{- end }}
+            {{- with .Values.clientIP.header }}
+            - --client-ip-header={{ . }}
+            {{- end }}
+            {{- range .Values.clientIP.trustedProxies }}
+            - --trusted-proxy={{ . }}
+            {{- end }}
             {{- with include "twisty.valhallaUrl" . }}
             - --valhalla-url={{ . }}
             {{- end }}

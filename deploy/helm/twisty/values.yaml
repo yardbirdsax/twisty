@@ -66,6 +66,14 @@ persistence:
   storageClass: ""
   size: 10Gi
 
+# Client address behind a reverse proxy or tunnel. Both empty (default) ignores
+# the header. Set both together: the proxy CIDRs trusted to set the header, and
+# the header name (e.g. X-Forwarded-For). The rightmost entry outside the
+# trusted CIDRs is the client.
+clientIP:
+  header: ""
+  trustedProxies: []
+
 networkPolicy:
   enabled: false
 

@@ -59,7 +59,8 @@ func newBuildCmd() *cobra.Command {
 	f.BoolVar(&p.AllowPublicAdmin, "allow-public-admin", false, "Hosted: allow --admin-addr on a non-loopback address (e.g. a private network for a load balancer). The admin listener has no authentication")
 	f.StringVar(&p.ProbeAddr, "probe-addr", "", "Hosted: optional listen address for a health-only listener serving /healthz and /readyz, safe to bind on the pod IP for kubelet probes, e.g. :8082")
 	f.BoolVar(&p.Debug, "debug", false, "Hosted: honor -v. Without it hosted mode ignores -v, since debug logs can carry request detail")
-	f.StringSliceVar(&p.TrustedProxies, "trusted-proxy", nil, "Hosted: CIDR of a reverse proxy (e.g. cloudflared) whose X-Forwarded-For header is trusted for the client address; repeatable. Empty ignores the header")
+	f.StringSliceVar(&p.TrustedProxies, "trusted-proxy", nil, "Hosted: CIDR of a reverse proxy trusted to set --client-ip-header; repeatable. Requires --client-ip-header")
+	f.StringVar(&p.ClientIPHeader, "client-ip-header", "", "Hosted: header carrying the client address chain (e.g. X-Forwarded-For), honored only from --trusted-proxy peers. Requires --trusted-proxy")
 	return cmd
 }
 

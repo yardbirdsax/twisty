@@ -14,6 +14,16 @@
         "clientId": { "type": "string", "minLength": 1 }
       }
     },
+    "clientIP": {
+      "type": "object",
+      "properties": {
+        "header": { "type": "string", "pattern": "^[A-Za-z0-9-]*$" },
+        "trustedProxies": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      },
+      "if": { "properties": { "header": { "minLength": 1 } }, "required": ["header"] },
+      "then": { "required": ["trustedProxies"], "properties": { "trustedProxies": { "minItems": 1 } } },
+      "else": { "properties": { "trustedProxies": { "maxItems": 0 } } }
+    },
     "ingress": {
       "type": "object",
       "properties": {
