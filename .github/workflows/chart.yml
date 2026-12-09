@@ -18,8 +18,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: Lint
         run: helm lint deploy/helm/twisty -f deploy/helm/ci/values.yaml
+      - name: Validate invitesToml with the app loader
+        run: |
+          helm template t deploy/helm/twisty -f deploy/helm/ci/values.yaml \
+            --set-string invitesToml=$'epoch = 1\n[[invite]]\nemail = "a@example.com"\n' \
+            --show-only templates/invites.yaml \
+            | yq '.data."invites.toml"' > "$RUNNER_TEMP/invites.toml"
+          CHART_INVITES_FILE="$RUNNER_TEMP/invites.toml" go test ./internal/hostedauth -run TestChartInvitesFile -count=1 -v
       - name: kubeconform
         run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7

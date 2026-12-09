@@ -5,6 +5,7 @@
   "properties": {
     "publicUrl": { "type": "string", "pattern": "^https://[^/]+$" },
     "existingSecret": { "type": "string", "minLength": 1 },
+    "invitesToml": { "type": "string" },
     "address": { "type": "string", "minLength": 1 },
     "oidc": {
       "type": "object",
