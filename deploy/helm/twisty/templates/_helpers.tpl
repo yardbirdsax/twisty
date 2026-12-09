@@ -1,5 +1,6 @@
 {{- define "twisty.image" -}}
-{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+{{- $default := ternary "latest" .Chart.AppVersion (eq .Chart.AppVersion "0.0.0") -}}
+{{ .Values.image.repository }}:{{ .Values.image.tag | default $default }}
 {{- end -}}
 
 {{- define "twisty.labels" -}}
