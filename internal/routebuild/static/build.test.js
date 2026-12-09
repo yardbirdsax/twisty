@@ -90,7 +90,7 @@ function makeCtx(overrides) {
     encodeURIComponent: encodeURIComponent,
     isNaN: isNaN,
   };
-  ctx.window.TWISTY_CONFIG = { lat: 40.0, lon: -75.0, scorePerKmMax: 1000, scoreMax: 500 };
+  ctx.window.TWISTY_CONFIG = { lat: 40.0, lon: -75.0, scoreMax: 500 };
   ctx.window.showSaveFilePicker = undefined;
   Object.assign(ctx, overrides || {});
   return ctx;
@@ -140,54 +140,32 @@ test('latLonFallback returns fixed-4 with space after comma', function() {
   assert.equal(ctx.latLonFallback([40.12346, -75.98766]), '40.1235, -75.9877');
 });
 
-// --- curvatureColorLevel ---
+// --- requestScore ---
 
-test('curvatureColorLevel returns 0 for score 0', function() {
-  var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.curvatureColorLevel(0), 0);
-});
-
-test('curvatureColorLevel returns positive value for positive score', function() {
-  var ctx = loadBuildJS(makeCtx());
-  var level = ctx.curvatureColorLevel(500);
-  assert.ok(level > 0, 'expected level > 0, got ' + level);
-  assert.ok(level <= 511, 'expected level <= 511, got ' + level);
-});
-
-test('curvatureColorLevel clamps at max (score >> scorePerKmMax)', function() {
-  var ctx = loadBuildJS(makeCtx());
-  var levelAtMax = ctx.curvatureColorLevel(1000);
-  var levelBeyond = ctx.curvatureColorLevel(9999999);
-  assert.equal(levelAtMax, levelBeyond);
-});
-
-// --- gradientColorCSS ---
-
-test('gradientColorCSS returns green for level 0', function() {
-  var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.gradientColorCSS(0), '#4ade80');
-});
-
-test('gradientColorCSS returns green for negative level', function() {
-  var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.gradientColorCSS(-1), '#4ade80');
-});
-
-test('gradientColorCSS returns rgb(255,g,0) for level 1', function() {
-  var ctx = loadBuildJS(makeCtx());
-  var c = ctx.gradientColorCSS(1);
-  assert.match(c, /^rgb\(255,\d+,0\)$/);
-});
-
-test('gradientColorCSS returns rgb(255,0,0) for level 256', function() {
-  var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.gradientColorCSS(256), 'rgb(255,0,0)');
-});
-
-test('gradientColorCSS returns rgb(255,0,b) for level 257', function() {
-  var ctx = loadBuildJS(makeCtx());
-  var c = ctx.gradientColorCSS(257);
-  assert.match(c, /^rgb\(255,0,\d+\)$/);
+test('requestScore shows the summed score with no color', function(t, done) {
+  var scoreEl = null;
+  var documentStub = makeCtx().document;
+  var baseGet = documentStub.getElementById;
+  documentStub.getElementById = function(id) {
+    var el = baseGet(id);
+    if (id === 'score-val') scoreEl = el;
+    return el;
+  };
+  var ctx = loadBuildJS(makeCtx({
+    document: documentStub,
+    fetch: function(url) {
+      return Promise.resolve({ ok: true, json: function() {
+        return Promise.resolve({ score: 12345.6, score_per_km: 99, pending_tiles: 0, failed_tiles: 0 });
+      } });
+    },
+  }));
+  ctx.legs = [{ points: [[40.0, -75.0], [40.1, -75.1]] }];
+  ctx.requestScore();
+  setImmediate(function() {
+    assert.equal(scoreEl.textContent, (12346).toLocaleString());
+    assert.ok(!scoreEl.style.color, 'expected no color on the score, got ' + scoreEl.style.color);
+    done();
+  });
 });
 
 // --- markerColor ---

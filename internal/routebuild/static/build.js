@@ -12,7 +12,6 @@ var legPolylines = [];
 var legs = [];
 var gapLines = []; // dashed warning lines, each { leg: index into legs, layer }
 var scorePollTimer = null;
-var scorePerKmMax = window.TWISTY_CONFIG.scorePerKmMax;
 var statusManager = createStatusManager(document.getElementById('fetch-status'));
 // hostedMode is true when the page is served behind sign-in. Local
 // `twisty build` has no session and behaves exactly as before.
@@ -719,24 +718,6 @@ function legStatus(i) {
   return 'routing';
 }
 
-function curvatureColorLevel(scorePerKm) {
-  if (scorePerKm <= 0) return 0;
-  var pct = scorePerKm / scorePerKmMax;
-  if (pct > 1) pct = 1;
-  var colorPct = 1 - 1 / Math.pow(10, pct * 0.75);
-  return Math.round(510 * colorPct) + 1;
-}
-
-function gradientColorCSS(level) {
-  if (level <= 0) return '#4ade80'; // green (tier 0 color)
-  if (level <= 256) {
-    var green = 255 - (level - 1) * 255 / 255;
-    return 'rgb(255,' + Math.round(green) + ',0)';
-  }
-  var blue = (level - 257) * 255 / 254;
-  return 'rgb(255,0,' + Math.round(blue) + ')';
-}
-
 var OVERLAY_WAYS = 'ways';
 var OVERLAY_ROADS = 'roads';
 var overlayMode = OVERLAY_WAYS;
@@ -1257,15 +1238,9 @@ function requestScore() {
   .then(function(r) { return r.json(); })
   .then(function(data) {
     if (gen !== scoreGeneration) return;
-    var spk = data.score_per_km || 0;
+    var score = data.score || 0;
     var scoreEl = document.getElementById('score-val');
-    if (spk > 0) {
-      scoreEl.textContent = Math.round(spk).toLocaleString();
-      scoreEl.style.color = gradientColorCSS(curvatureColorLevel(spk));
-    } else {
-      scoreEl.textContent = '—';
-      scoreEl.style.color = '';
-    }
+    scoreEl.textContent = score > 0 ? Math.round(score).toLocaleString() : '—';
 
     if (data.pending_tiles > 0) {
       statusManager.set('scoring', '⏳ Scoring ' + data.pending_tiles + ' tile' + (data.pending_tiles > 1 ? 's' : '') + '...', false);

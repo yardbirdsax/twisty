@@ -1034,8 +1034,8 @@ func TestHandleIndex_renderstwistinessLabel(t *testing.T) {
 
 	checks := []string{
 		`Twistiness`,
-		`score_per_km`,
-		`scorePerKmMax`,
+		`score-val`,
+		`data.score`,
 	}
 	for _, c := range checks {
 		if !strings.Contains(body, c) {
