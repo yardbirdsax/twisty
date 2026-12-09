@@ -21,7 +21,33 @@ oidc:
 # It is mounted as a directory so invites.toml edits hot reload.
 existingSecret: ""
 
-# Empty uses the app default.
+# Valhalla and Overpass bundled in the cluster (ClusterIP only, one StatefulSet
+# each). The first start downloads the Geofabrik extract and imports it, which
+# takes a while; Twisty is not ready (/readyz) until both answer. The data lives
+# on PVCs, so upgrades and rollbacks never re-import. To refresh, see
+# deploy/helm/README.md.
+geo:
+  enabled: true
+  # Geofabrik path of the extract, without the -latest.osm.pbf suffix.
+  region: north-america/us/pennsylvania
+  # Sizes and requests come from a measured Pennsylvania import (see
+  # deploy/helm/README.md). Another region needs its own measurement.
+  valhalla:
+    image: ghcr.io/valhalla/valhalla:3.9.3
+    size: 5Gi
+    # The import peaks near 7Gi; serving afterwards needs about 0.2Gi.
+    resources:
+      requests:
+        memory: 7Gi
+  overpass:
+    image: wiktorn/overpass-api:v0.7.62.11
+    size: 60Gi
+    # Peak during import (includes file cache).
+    resources:
+      requests:
+        memory: 8Gi
+
+# Only used when geo.enabled is false; empty uses the app default.
 valhallaUrl: ""
 overpassUrl: ""
 
@@ -34,6 +60,7 @@ ingress:
 
 persistence:
   enabled: false
+  # Also used for the bundled Valhalla and Overpass volumes.
   # No default baked in: empty uses the cluster default storage class.
   storageClass: ""
   size: 10Gi
