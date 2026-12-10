@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -233,6 +234,7 @@ type TileFetchConfig struct {
 	RateLimitDelay time.Duration    // delay between consecutive HTTP fetches (default: 1s)
 	RetryDelay     time.Duration    // initial backoff delay for retries (default: 2s)
 	Progress       ProgressReporter // nil → NoopProgressReporter
+	SkipParse      bool             // fetch and cache tiles only; return nil Ways instead of parsing them
 }
 
 // ensureTileFetchDefaults sets default values on cfg for any zero-value fields.
@@ -323,10 +325,12 @@ func FetchTiledWaysForTiles(ctx context.Context, tiles []Tile, cfg TileFetchConf
 			} else {
 				// Reject Overpass server-side error responses (non-empty "remark")
 				// so they are not cached as if they were valid data.
+				// Only decode when the key appears at all; this avoids a full
+				// JSON decode of every healthy tile.
 				var probe struct {
 					Remark string `json:"remark"`
 				}
-				if json.Unmarshal(raw, &probe) == nil && probe.Remark != "" {
+				if bytes.Contains(raw, []byte(`"remark"`)) && json.Unmarshal(raw, &probe) == nil && probe.Remark != "" {
 					cfg.Logger.Warn("overpass remark error, not caching",
 						"south", tile.South, "west", tile.West, "remark", probe.Remark)
 					failed++
@@ -343,6 +347,9 @@ func FetchTiledWaysForTiles(ctx context.Context, tiles []Tile, cfg TileFetchConf
 						// The tile was successfully fetched and written; count it before
 						// returning so progress accounting includes this tile.
 						cfg.Progress.Tick(cached)
+						if cfg.SkipParse {
+							return nil, sleepErr
+						}
 						allTileData = append(allTileData, raw)
 						// Merge whatever we have so far before returning the context error.
 						ways, mergeErr := mergeAndDeduplicate(allTileData, cfg.Logger)
@@ -370,6 +377,10 @@ func FetchTiledWaysForTiles(ctx context.Context, tiles []Tile, cfg TileFetchConf
 		"fetched", fetched,
 		"failed", failed,
 	)
+
+	if cfg.SkipParse {
+		return nil, nil
+	}
 
 	return mergeAndDeduplicate(allTileData, cfg.Logger)
 }

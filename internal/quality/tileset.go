@@ -160,6 +160,7 @@ func (ts *TileSet) FetchMissing(tiles []Tile, cancelStale bool) {
 		TileSize:       ts.tileSize,
 		Cache:          ts.Cache,
 		RateLimitDelay: fetchDelay,
+		SkipParse:      true, // only the cache write matters here; ways are read later via ScoreCache
 	}
 
 	// Phase 2: fetch each claimed tile using its own context so a stale-sweep

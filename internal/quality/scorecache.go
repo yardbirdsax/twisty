@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/yardbirdsax/twisty/internal/geo"
 )
@@ -54,10 +55,20 @@ type ScoreCacheEntry struct {
 	Ways        ScoredWays `json:"ways"`
 }
 
-// ScoreCache manages cached scoring results per tile.
+// ScoreCache manages cached scoring results per tile. Decoded entries are also
+// kept in a bounded in-memory LRU so repeated reads skip disk and JSON decoding;
+// the on-disk cache remains the source of truth across restarts.
 type ScoreCache struct {
 	Dir       string
 	Precision int
+
+	lruOnce sync.Once
+	lru     *scoreLRU
+}
+
+func (c *ScoreCache) memory() *scoreLRU {
+	c.lruOnce.Do(func() { c.lru = newScoreLRU(scoreLRUCapacity) })
+	return c.lru
 }
 
 // EnsureDir creates the cache directory if it does not already exist.
@@ -78,6 +89,7 @@ func (c *ScoreCache) Has(t Tile) bool {
 
 // ClearAll removes and recreates the cache directory.
 func (c *ScoreCache) ClearAll() error {
+	c.memory().clear()
 	if err := os.RemoveAll(c.Dir); err != nil {
 		return err
 	}
@@ -87,6 +99,14 @@ func (c *ScoreCache) ClearAll() error {
 // Read loads a cache entry and validates both hashes. Returns the cached
 // scored ways and true if valid, or nil and false if the cache misses.
 func (c *ScoreCache) Read(t Tile, rawTileData []byte) (ScoredWays, bool) {
+	rawHash := hashBytes(rawTileData)
+	paramsHash := ScoringParamsHash()
+	key := c.Path(t)
+
+	if ways, ok := c.memory().get(key, rawHash, paramsHash); ok {
+		return ways, true
+	}
+
 	if !c.Has(t) {
 		return nil, false
 	}
@@ -101,14 +121,15 @@ func (c *ScoreCache) Read(t Tile, rawTileData []byte) (ScoredWays, bool) {
 		return nil, false
 	}
 
-	if entry.RawTileHash != hashBytes(rawTileData) {
+	if entry.RawTileHash != rawHash {
 		return nil, false
 	}
-	if entry.ParamsHash != ScoringParamsHash() {
+	if entry.ParamsHash != paramsHash {
 		return nil, false
 	}
 
 	ways := scoredWaysFromJSON(entry.Ways)
+	c.memory().put(key, rawHash, paramsHash, ways)
 	return ways, true
 }
 
@@ -120,9 +141,11 @@ func (c *ScoreCache) Write(t Tile, rawTileData []byte, ways ScoredWays) error {
 		return fmt.Errorf("ensure dir: %w", err)
 	}
 
+	rawHash := hashBytes(rawTileData)
+	paramsHash := ScoringParamsHash()
 	entry := scoreCacheEntryJSON{
-		RawTileHash: hashBytes(rawTileData),
-		ParamsHash:  ScoringParamsHash(),
+		RawTileHash: rawHash,
+		ParamsHash:  paramsHash,
 		Ways:        scoredWaysToJSON(ways),
 	}
 
@@ -159,6 +182,7 @@ func (c *ScoreCache) Write(t Tile, rawTileData []byte, ways ScoredWays) error {
 		return err
 	}
 	renamed = true
+	c.memory().put(target, rawHash, paramsHash, ways)
 	return nil
 }
 

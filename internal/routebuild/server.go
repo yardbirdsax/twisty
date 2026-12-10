@@ -30,6 +30,7 @@ import (
 	"github.com/yardbirdsax/twisty/internal/geocode"
 	"github.com/yardbirdsax/twisty/internal/geojson"
 	"github.com/yardbirdsax/twisty/internal/quality"
+	"github.com/yardbirdsax/twisty/internal/replay"
 	"github.com/yardbirdsax/twisty/internal/route"
 )
 
@@ -78,6 +79,7 @@ type Params struct {
 	ValhallaURL string // base URL for the Valhalla routing API
 	PprofAddr   string // loopback address for the pprof server; "off" disables it
 	DiagDir     string // where automatic high-CPU captures are written
+	RecordPath  string // if set (local mode only), append every /api/* request to this JSONL file
 
 	NominatimURL     string // Nominatim base URL for geocoding
 	NominatimContact string // contact address added to the Nominatim User-Agent
@@ -203,7 +205,17 @@ func Run(p Params) error {
 	if h := probeRouting(p.ValhallaURL, center); !h.OK {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", h.Message)
 	}
-	return http.Serve(ln, diag.LoggingMiddleware(mux))
+	var handler http.Handler = mux
+	if p.RecordPath != "" {
+		rec, err := replay.NewRecorder(p.RecordPath)
+		if err != nil {
+			return fmt.Errorf("opening --record-requests file: %w", err)
+		}
+		defer rec.Close()
+		handler = rec.Middleware(handler)
+		fmt.Fprintf(os.Stderr, "Recording API requests to %s\n", p.RecordPath)
+	}
+	return http.Serve(ln, diag.LoggingMiddleware(handler))
 }
 
 // newMux registers every route the build server serves. Each pattern added
@@ -260,6 +272,10 @@ type buildServer struct {
 	// life of the server so in-flight/failed bookkeeping persists.
 	tiles     *quality.TileSet
 	tilesOnce sync.Once
+
+	// scoreCache is built once so its in-memory LRU persists across requests.
+	scoreCache     *quality.ScoreCache
+	scoreCacheOnce sync.Once
 }
 
 // tileSet returns this server's quality.TileSet, building it on first use
@@ -340,10 +356,13 @@ func (b *sseBroker) broadcast(msg []byte) {
 // tile cache and a score cache sibling directory, matching the layout used by
 // the CLI's scoring pipeline (main.go).
 func (s *buildServer) tileScorer() *quality.TileScorer {
-	scoreCacheDir := filepath.Join(filepath.Dir(s.cacheDir), "scores")
+	s.scoreCacheOnce.Do(func() {
+		scoreCacheDir := filepath.Join(filepath.Dir(s.cacheDir), "scores")
+		s.scoreCache = &quality.ScoreCache{Dir: scoreCacheDir, Precision: tileScoreCachePrecision}
+	})
 	return &quality.TileScorer{
 		TileCache:  s.tileSet().Cache,
-		ScoreCache: &quality.ScoreCache{Dir: scoreCacheDir, Precision: tileScoreCachePrecision},
+		ScoreCache: s.scoreCache,
 	}
 }
 

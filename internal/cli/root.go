@@ -24,6 +24,7 @@ func NewRootCmd(googleAPIKey string) *cobra.Command {
 		newGpxCmd(googleAPIKey),
 		newDiagCmd(),
 		newBuildCmd(),
+		newReplayCmd(),
 	)
 	return cmd
 }
