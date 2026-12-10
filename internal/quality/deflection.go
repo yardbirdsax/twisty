@@ -11,6 +11,14 @@ import "github.com/yardbirdsax/twisty/internal/geo"
 // that the 2400 m look-ahead window can see across OSM way boundaries.
 func DeflectionFilterSegments(segs []ScoredSegment) {
 	n := len(segs)
+
+	// Bearings depend only on segment geometry, so compute each once rather
+	// than once per look-ahead window that covers the segment.
+	bearings := make([]float64, n)
+	for k := range segs {
+		bearings[k] = geo.Bearing(segs[k].Start, segs[k].End)
+	}
+
 	i := 0
 	for i < n {
 		if segs[i].Score == 0 {
@@ -29,9 +37,7 @@ func DeflectionFilterSegments(segs []ScoredSegment) {
 		// Compute cumulative heading change across the window.
 		cumBearingChange := 0.0
 		for j := i; j < windowEnd-1; j++ {
-			bj := geo.Bearing(segs[j].Start, segs[j].End)
-			bk := geo.Bearing(segs[j+1].Start, segs[j+1].End)
-			cumBearingChange += geo.AngleDiff(bj, bk)
+			cumBearingChange += geo.AngleDiff(bearings[j], bearings[j+1])
 		}
 
 		if cumBearingChange < DeflectionMinHeadingChange {
