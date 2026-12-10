@@ -14,6 +14,7 @@ var hostedPolicy = hostedauth.Policy{
 	"GET /{$}":              hostedauth.RulePublic,
 	"GET /docs":             hostedauth.RulePublic,
 	"GET /docs/{$}":         hostedauth.RulePublic,
+	"GET /docs/{page}":      hostedauth.RulePublic,
 	"GET /app":              hostedauth.RuleSession,
 	"/static/":              hostedauth.RuleSession,
 	"/static/config.js":     hostedauth.RuleSession,
@@ -42,6 +43,7 @@ func (s *buildServer) hostedMux(h *hostedauth.Handler) *http.ServeMux {
 	mux.HandleFunc("GET /{$}", handleLanding)          // literal: the coverage test scans for it
 	mux.HandleFunc("GET /docs", handleDocs)            // literal: the coverage test scans for it
 	mux.HandleFunc("GET /docs/{$}", handleDocs)        // literal: the coverage test scans for it
+	mux.HandleFunc("GET /docs/{page}", handleDocs)     // literal: the coverage test scans for it
 	mux.HandleFunc("GET /app", s.handleIndex)          // literal: the coverage test scans for it
 	mux.HandleFunc("GET /login", hostedauth.LoginPage) // literal: the coverage test scans for it
 	mux.HandleFunc("GET /api/session", h.Account)      // literal: the coverage test scans for it
