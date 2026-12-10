@@ -1200,7 +1200,6 @@ if (hostedMode) {
 if (hostedMode) {
   document.getElementById('link-docs').hidden = false;
   document.getElementById('btn-signout').hidden = false;
-  document.getElementById('btn-signout-clear').hidden = false;
 }
 
 function markerColor(index, total) {
@@ -1469,15 +1468,10 @@ function endSession() {
 }
 
 // signOut ends the session on the server first, then goes to the sign-in page.
-// With clearLocal (shared computers) it also deletes this account's draft and
-// the UI prefs.
-function signOut(clearLocal) {
+// The stored draft and UI prefs stay, so they come back at the next sign-in.
+function signOut() {
   if (!hostedMode || sessionEnded) return;
   leaveEditor();
-  if (clearLocal) {
-    removeDraft();
-    localStorage.removeItem('twisty-ui-prefs');
-  }
   fetch('/auth/logout', { method: 'POST', headers: { 'X-Twisty-CSRF': '1' } })
     .catch(function() {})
     .then(function() { window.location.replace('/login'); });
