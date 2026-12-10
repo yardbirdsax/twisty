@@ -110,7 +110,8 @@ func (s *buildServer) hostedMux() {
 	}
 }
 
-// TestHostedPublicSurface pins the public surface to the sign-in routes.
+// TestHostedPublicSurface pins the public surface to the sign-in routes and
+// the static landing and docs pages.
 func TestHostedPublicSurface(t *testing.T) {
 	var got []string
 	for p, r := range hostedPolicy {
@@ -119,7 +120,7 @@ func TestHostedPublicSurface(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{"GET /auth/callback", "GET /auth/login", "GET /login"}
+	want := []string{"GET /auth/callback", "GET /auth/login", "GET /docs", "GET /docs/{$}", "GET /login", "GET /{$}"}
 	if len(got) != len(want) {
 		t.Fatalf("public routes = %v, want %v", got, want)
 	}
@@ -184,8 +185,18 @@ func TestHostedSignedOutProbe(t *testing.T) {
 	if rec := get("/login"); rec.Code != http.StatusOK {
 		t.Errorf("GET /login signed out: %d, want 200 (no redirect loop)", rec.Code)
 	}
-	if rec := get("/"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" {
-		t.Errorf("GET /: %d %q", rec.Code, rec.Header().Get("Location"))
+	if rec := get("/app"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login" {
+		t.Errorf("GET /app: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	// The landing page and docs are public: no redirect, cacheable.
+	for _, path := range []string{"/", "/docs", "/docs/"} {
+		rec := get(path)
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != publicCacheControl {
+			t.Errorf("GET %s signed out: %d %q, want 200 with public cache headers", path, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+	}
+	if rec := get("/docs/other"); rec.Code == http.StatusOK {
+		t.Errorf("GET /docs/other: %d, want not served", rec.Code)
 	}
 	if rec := get("/auth/login"); rec.Code == http.StatusFound && rec.Header().Get("Location") == "/login" {
 		t.Error("/auth/login fell through to the session route")

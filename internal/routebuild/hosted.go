@@ -131,6 +131,7 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 		Provider:        prov,
 		TileImgSrc:      tileSrc,
 		PublicURL:       p.PublicURL,
+		SuccessRedirect: "/app",
 		CookieKey:       key,
 		AccountKey:      accountKey,
 		SessionLifetime: p.SessionLifetime,
