@@ -7,6 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -833,8 +834,16 @@ type legJSON struct {
 }
 
 func (s *buildServer) handleExport(w http.ResponseWriter, r *http.Request) {
+	// A route must never be kept by a shared cache or proxy.
+	w.Header().Set("Cache-Control", "no-store")
+
 	var req exportRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
