@@ -373,6 +373,9 @@ func TestE2EHappyPath(t *testing.T) {
 	if page.StatusCode != http.StatusOK || !strings.Contains(page.body, "/static/config.js") {
 		t.Fatalf("GET /app: %d, want the hosted editor", page.StatusCode)
 	}
+	if land := b.get("/"); land.StatusCode != http.StatusOK || strings.Contains(land.body, "/static/config.js") {
+		t.Errorf("signed-in GET /: %d, want the public landing page", land.StatusCode)
+	}
 	if cfg := b.api("/static/config.js"); cfg.StatusCode != http.StatusOK || !strings.Contains(cfg.body, "hosted:true") {
 		t.Fatalf("GET /static/config.js: %d %q, want hosted config", cfg.StatusCode, cfg.body)
 	}

@@ -193,7 +193,7 @@ The twisty pod is `1/1 Running` and the log contains `Hosted mode: public listen
 Signed out:
 
 ```sh
-curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Accept: text/html' <public-url>/
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Accept: text/html' <public-url>/app
 curl -s -o /dev/null -w '%{http_code}\n' <public-url>/api/session
 curl -s -o /dev/null -w '%{http_code}\n' <public-url>/login
 ```
@@ -202,7 +202,7 @@ curl -s -o /dev/null -w '%{http_code}\n' <public-url>/login
 
 Signed in, in a browser:
 
-1. Open `<public-url>/`. You land on the sign-in page. Click the Google button.
+1. Open `<public-url>/app`. You land on the sign-in page. Click the Google button.
 2. Pick the Google account whose address is in `invitesToml`. Approve. You return to the editor.
 3. In DevTools > Application > Cookies, `__Host-twisty_session` exists (HttpOnly, Secure).
 4. Use the logout control. You return to `/login`; the cookie is gone.
@@ -300,7 +300,7 @@ The OAuth `code` arrives in the query string of `/auth/callback`. Configure the 
 
 `deploy/helm/smoke-test.sh` checks the signed-out surface from outside the cluster and exits non-zero on any failed check:
 
-- `/` redirects to `/login`, and `/login` is `200`.
+- `/` and `/docs` are `200` (public), `/app` redirects to `/login`, and `/login` is `200`.
 - Every `/api/*` route answers `401` signed out, for GET and POST.
 - `/healthz`, `/readyz` and `/debug/pprof/` are not served on the public listener.
 

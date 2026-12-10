@@ -26,8 +26,10 @@ code() { # code <curl args...>: prints the HTTP status
 }
 
 # Signed-out surface.
-check "/ redirects to /login" \
-  "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html' "$url/")" \
+check "/ is the public landing page" "$(code "$url/")" 200
+check "/docs is public" "$(code "$url/docs")" 200
+check "/app redirects to /login" \
+  "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html' "$url/app")" \
   "302 $url/login"
 check "/login is public" "$(code "$url/login")" 200
 
