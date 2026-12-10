@@ -1057,3 +1057,34 @@ func TestFetchTiledWaysRateLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchTiledWaysForTiles_skipParseCachesWithoutParsing(t *testing.T) {
+	body := validOverpassJSON(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+	}))
+	defer srv.Close()
+
+	cache := &TileCache{Dir: t.TempDir(), Precision: 3}
+	tile := Tile{South: 40.0, West: -76.0, North: 40.1, East: -75.9}
+
+	cfg := TileFetchConfig{
+		Endpoint:       srv.URL,
+		TileSize:       0.1,
+		Cache:          cache,
+		RateLimitDelay: 0,
+		SkipParse:      true,
+	}
+
+	ways, err := FetchTiledWaysForTiles(context.Background(), []Tile{tile}, cfg)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ways != nil {
+		t.Errorf("expected nil ways with SkipParse, got %d", len(ways))
+	}
+	if !cache.Has(tile) {
+		t.Fatal("expected tile to be written to cache")
+	}
+}
