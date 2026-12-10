@@ -14,7 +14,7 @@ import (
 
 func TestTileImgSrc(t *testing.T) {
 	got, err := tileImgSrc(DefaultTileURL)
-	if err != nil || got != "https://*.tile.openstreetmap.org" {
+	if err != nil || got != "https://tile.openstreetmap.org" {
 		t.Errorf("default: got %q, %v", got, err)
 	}
 	got, err = tileImgSrc("https://tiles.example.com/{z}/{x}/{y}.png")

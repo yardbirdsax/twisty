@@ -17,8 +17,8 @@ import (
 // Default map tiles for the editor and this page. routebuild imports them, so
 // the upstream is named in one place.
 const (
-	DefaultTileURL         = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-	DefaultTileAttribution = "&copy; OpenStreetMap contributors"
+	DefaultTileURL         = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+	DefaultTileAttribution = `&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors`
 )
 
 const diagHTML = `<!DOCTYPE html>
@@ -56,7 +56,8 @@ const diagHTML = `<!DOCTYPE html>
 const TIER_COLORS = ['#475569','#4ade80','#facc15','#fb923c','#f87171'];
 const map = L.map('map').setView([39, -77], 7);
 L.tileLayer(__TILE_URL__, {
-  attribution: __TILE_ATTRIBUTION__, maxZoom: 19
+  attribution: __TILE_ATTRIBUTION__, maxZoom: 19,
+  referrerPolicy: 'strict-origin-when-cross-origin'
 }).addTo(map);
 
 const tooltip = document.getElementById('tooltip');

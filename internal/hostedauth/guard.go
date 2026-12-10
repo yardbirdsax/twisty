@@ -69,7 +69,7 @@ func (p Policy) Merge(others ...map[string]Rule) Policy {
 }
 
 // DefaultTileImgSrc is the CSP img-src source for the default OpenStreetMap tiles.
-const DefaultTileImgSrc = "https://*.tile.openstreetmap.org"
+const DefaultTileImgSrc = "https://tile.openstreetmap.org"
 
 func buildEditorCSP(tileImgSrc string) string {
 	return "default-src 'none'; script-src 'self'; " +

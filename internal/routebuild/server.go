@@ -1289,7 +1289,7 @@ func newGeocoder(p Params, hosted bool) *geocode.Client {
 }
 
 // tileImgSrc validates a tile URL template and returns the CSP img-src source
-// for it, e.g. "https://*.tile.openstreetmap.org".
+// for it, e.g. "https://tile.openstreetmap.org".
 func tileImgSrc(tileURL string) (string, error) {
 	if tileURL == "" {
 		tileURL = DefaultTileURL
