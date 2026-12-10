@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/metrics"
 )
 
 // probeCheck is one /readyz dependency result. Reason is empty when OK.
@@ -13,7 +15,7 @@ type probeCheck struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// probeHandler serves only the Kubernetes kubelet probes. It is safe to bind
+// probeHandler serves only the Kubernetes kubelet probes and /metrics. It is safe to bind
 // on the pod IP because it exposes no pprof, debug or build routes. Like
 // adminHandler it registers nothing on a mux, so these routes cannot leak onto
 // the public mux or its policy.
@@ -24,6 +26,8 @@ func (h *hostedRuntime) probeHandler(s *buildServer) http.Handler {
 			w.Write([]byte("ok\n")) //nolint:errcheck
 		case r.Method == http.MethodGet && r.URL.Path == "/readyz":
 			h.handleReadyz(w, s)
+		case r.Method == http.MethodGet && r.URL.Path == "/metrics":
+			metrics.Handler().ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}

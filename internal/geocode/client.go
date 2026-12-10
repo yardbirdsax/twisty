@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/metrics"
 )
 
 // DefaultBaseURL is the public Nominatim instance, used when no base URL is configured.
@@ -27,7 +29,7 @@ var (
 	ErrUpstream = errors.New("nominatim unavailable")
 )
 
-var httpClient = &http.Client{Timeout: 10 * time.Second}
+var httpClient = &http.Client{Timeout: 10 * time.Second, Transport: metrics.Transport("nominatim")}
 
 // Client talks to one Nominatim instance. The zero value (plus a BaseURL)
 // sends every request immediately, with no cache and no bounds.

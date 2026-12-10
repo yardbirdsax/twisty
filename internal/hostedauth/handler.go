@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/yardbirdsax/twisty/internal/metrics"
 )
 
 // DefaultSessionLifetime is the absolute session lifetime when none is set.
@@ -126,7 +128,7 @@ func New(cfg Config) (*Handler, error) {
 	}
 	hc := cfg.HTTPClient
 	if hc == nil {
-		hc = &http.Client{Timeout: 10 * time.Second}
+		hc = &http.Client{Timeout: 10 * time.Second, Transport: metrics.Transport("oidc")}
 	}
 	h.issuer = &issuerClient{issuer: cfg.Provider.Issuer, http: hc}
 	return h, nil
