@@ -1930,7 +1930,7 @@ test('hosted: signOut keeps the stored draft', async function() {
   ctx.waypoints = [[40, -75]];
   ctx.saveState();
 
-  ctx.signOut(false);
+  ctx.signOut();
   await flushPromises();
 
   assert.equal(ctx.waypoints.length, 0);
