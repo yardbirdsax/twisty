@@ -1467,14 +1467,14 @@ function endSession() {
   window.location.replace('/login');
 }
 
-// signOut ends the session on the server first, then goes to the sign-in page.
+// signOut ends the session on the server first, then goes to the homepage.
 // The stored draft and UI prefs stay, so they come back at the next sign-in.
 function signOut() {
   if (!hostedMode || sessionEnded) return;
   leaveEditor();
   fetch('/auth/logout', { method: 'POST', headers: { 'X-Twisty-CSRF': '1' } })
     .catch(function() {})
-    .then(function() { window.location.replace('/login'); });
+    .then(function() { window.location.replace('/'); });
 }
 
 function saveRoute() {

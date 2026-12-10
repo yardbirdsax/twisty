@@ -1753,7 +1753,7 @@ test('hosted: nothing is saved to the draft once the session has ended', async f
   assert.equal(ctx.localStorage._data['twisty-build-state'], 'kept');
 });
 
-test('hosted: signOut clears the route, posts logout with the CSRF header and goes to /login', async function() {
+test('hosted: signOut clears the route, posts logout with the CSRF header and goes to the homepage', async function() {
   var h = hostedCtx(function() { return { status: 204, ok: true }; });
   h.ctx.window.TWISTY_CONFIG.hosted = true;
   var ctx = loadBuildJS(h.ctx);
@@ -1768,7 +1768,7 @@ test('hosted: signOut clears the route, posts logout with the CSRF header and go
   assert.equal(logout.opts.method, 'POST');
   assert.ok(logout.opts.headers['X-Twisty-CSRF']);
   assert.equal(ctx.waypoints.length, 0);
-  assert.deepEqual(h.replaced, ['/login']);
+  assert.deepEqual(h.replaced, ['/']);
 });
 
 test('local: signOut does nothing', async function() {
@@ -1935,7 +1935,7 @@ test('hosted: signOut keeps the stored draft', async function() {
 
   assert.equal(ctx.waypoints.length, 0);
   assert.ok(storage._data['twisty-build-state:acct-a']);
-  assert.deepEqual(h.replaced, ['/login']);
+  assert.deepEqual(h.replaced, ['/']);
 });
 
 test('hosted: signOut keeps this account\'s draft and the UI prefs', async function() {
@@ -1953,7 +1953,7 @@ test('hosted: signOut keeps this account\'s draft and the UI prefs', async funct
 
   assert.ok(storage._data['twisty-build-state:acct-a']);
   assert.equal(storage._data['twisty-ui-prefs'], '{}');
-  assert.deepEqual(h.replaced, ['/login']);
+  assert.deepEqual(h.replaced, ['/']);
 });
 
 test('hosted: pageshow reloads only when restored from the back/forward cache', async function() {
