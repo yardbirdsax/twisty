@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/yardbirdsax/twisty/internal/hostedauth"
+	"github.com/yardbirdsax/twisty/internal/metrics"
 )
 
 // hostedPolicy is the access rule for every mux pattern, applied in hosted
@@ -49,5 +50,6 @@ func (s *buildServer) hostedHandler(h *hostedauth.Handler, role func(hostedauth.
 		return err
 	}
 	s.hosted = true
-	return h.Guard(s.hostedMux(h), hostedPolicy, role)
+	mux := s.hostedMux(h)
+	return metrics.InstrumentHTTP(mux, h.Guard(mux, hostedPolicy, role))
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/metrics"
 	"github.com/yardbirdsax/twisty/internal/route"
 )
 
@@ -84,7 +85,7 @@ type overpassGeomPoint struct {
 	Lon float64 `json:"lon"`
 }
 
-var overpassHTTPClient = &http.Client{Timeout: 30 * time.Second}
+var overpassHTTPClient = &http.Client{Timeout: 30 * time.Second, Transport: metrics.Transport("overpass")}
 
 const OverpassBaseURL = "https://overpass-api.de/api/interpreter"
 

@@ -16,6 +16,10 @@ spec:
     metadata:
       labels:
         {{- include "twisty.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
+        prometheus.io/path: /metrics
     spec:
       securityContext:
         runAsNonRoot: true

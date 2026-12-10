@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yardbirdsax/twisty/internal/geo"
+	"github.com/yardbirdsax/twisty/internal/metrics"
 )
 
 const ValhallaBaseURL = "https://valhalla1.openstreetmap.de"
@@ -17,7 +18,7 @@ const ValhallaBaseURL = "https://valhalla1.openstreetmap.de"
 // valhallaHTTPClient is used by fetchRoutesFromURL and is not injectable.
 // This is consistent with the osrm pattern: timeout behaviour is verified
 // manually rather than in unit tests.
-var valhallaHTTPClient = &http.Client{Timeout: 15 * time.Second}
+var valhallaHTTPClient = &http.Client{Timeout: 15 * time.Second, Transport: metrics.Transport("valhalla")}
 
 // valhallaRequest is the top-level JSON shape sent to the Valhalla routing API.
 type valhallaRequest struct {
@@ -64,8 +65,8 @@ type valhallaSummary struct {
 type valhallaManeuver struct {
 	Instruction     string   `json:"instruction"`
 	StreetNames     []string `json:"street_names"`
-	Time            float64  `json:"time"`             // seconds
-	Length          float64  `json:"length"`            // km (matches Units in request)
+	Time            float64  `json:"time"`   // seconds
+	Length          float64  `json:"length"` // km (matches Units in request)
 	BeginShapeIndex int      `json:"begin_shape_index"`
 	Type            int      `json:"type"`
 }
