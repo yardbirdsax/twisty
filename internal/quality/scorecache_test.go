@@ -379,3 +379,63 @@ func TestScoreCache_JSONRoundTrip(t *testing.T) {
 		t.Errorf("Segments[1].Score: got %v, want %v", s1.Score, 150.0*TierWeight4)
 	}
 }
+
+func TestScoreCache_ReadServedFromMemoryAfterFileRemoved(t *testing.T) {
+	c := &ScoreCache{Dir: t.TempDir(), Precision: 3}
+	tile := Tile{}
+	raw := []byte("raw")
+	ways := ScoredWays{{WayID: 1}}
+
+	if err := c.Write(tile, raw, ways); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(c.Path(tile)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok := c.Read(tile, raw)
+	if !ok || len(got) != 1 || got[0].WayID != 1 {
+		t.Fatalf("expected memory hit, got %v ok=%v", got, ok)
+	}
+	if _, ok := c.Read(tile, []byte("changed")); ok {
+		t.Fatal("changed raw data must miss")
+	}
+}
+
+func TestScoreLRU_EvictsLeastRecentlyUsed(t *testing.T) {
+	l := newScoreLRU(2)
+	l.put("a", "r", "p", nil)
+	l.put("b", "r", "p", nil)
+	l.get("a", "r", "p")
+	l.put("c", "r", "p", nil)
+
+	if _, ok := l.get("b", "r", "p"); ok {
+		t.Fatal("b should have been evicted")
+	}
+	if _, ok := l.get("a", "r", "p"); !ok {
+		t.Fatal("a should remain")
+	}
+}
+
+func TestScoreCache_ReadResultMutationDoesNotAffectCache(t *testing.T) {
+	c := &ScoreCache{Dir: t.TempDir(), Precision: 3}
+	tile := Tile{}
+	raw := []byte("raw")
+	written := ScoredWays{{WayID: 1, Segments: []ScoredSegment{{Score: 11}}}}
+
+	if err := c.Write(tile, raw, written); err != nil {
+		t.Fatal(err)
+	}
+	written[0].Segments[0].Score = 0 // mutate the slice passed to Write
+
+	first, ok := c.Read(tile, raw)
+	if !ok || first[0].Segments[0].Score != 11 {
+		t.Fatalf("expected score 11 after Write, got %v ok=%v", first, ok)
+	}
+	first[0].Segments[0].Score = 0 // mutate a slice returned by Read
+
+	second, ok := c.Read(tile, raw)
+	if !ok || second[0].Segments[0].Score != 11 {
+		t.Fatalf("cache was mutated through a returned slice: %v ok=%v", second, ok)
+	}
+}

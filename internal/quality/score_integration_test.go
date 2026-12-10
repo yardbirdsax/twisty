@@ -338,8 +338,9 @@ func TestScoreIntegration_ScoreCacheParamsHashInvalidation(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	// Read should now return a miss.
-	_, ok := scoreCache.Read(tile, rawData)
+	// Read through a fresh ScoreCache (empty in-memory LRU) should now return a miss.
+	freshCache := &ScoreCache{Dir: scoreCache.Dir, Precision: 3}
+	_, ok := freshCache.Read(tile, rawData)
 	if ok {
 		t.Error("ScoreCache.Read returned true after params_hash tampering, expected cache miss")
 	}
