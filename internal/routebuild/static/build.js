@@ -989,7 +989,7 @@ function connectSSE() {
   // the session ends, and then the browser reconnects and gets a 401 it cannot
   // read, so ask the server whether the session is still there.
   evtSource.onerror = function() {
-    if (hostedMode) authFetch('/api/session').catch(function() {});
+    if (hostedMode) checkSession();
   };
 }
 
@@ -1160,13 +1160,21 @@ function applyRouteState(state) {
   reroute();
 }
 
-loadPrefs();
-if (hostedMode) {
-  // The draft is only touched once the server has said whose it is.
-  authFetch('/api/session')
+// checkSession asks the server whose session this is. The first answer sets the
+// account and restores its draft. A later answer naming another account means
+// this page is stale (another tab signed in as someone else), so it is dropped
+// and reloaded.
+function checkSession() {
+  return authFetch('/api/session')
     .then(function(resp) { return resp.ok ? resp.json() : null; })
     .then(function(session) {
       if (sessionEnded || !session || !session.account_id) return;
+      if (accountId && session.account_id !== accountId) {
+        leaveEditor();
+        window.location.reload();
+        return;
+      }
+      if (accountId) return;
       accountId = session.account_id;
       // The unscoped draft may belong to anyone who used this browser, so it is
       // dropped, never loaded or moved into an account.
@@ -1174,10 +1182,25 @@ if (hostedMode) {
       restoreState();
     })
     .catch(function() {});
+}
+
+loadPrefs();
+if (hostedMode) {
+  // The draft is only touched once the server has said whose it is.
+  checkSession();
+  // A page restored from the back/forward cache still holds the old route.
+  window.addEventListener('pageshow', function(event) {
+    if (event.persisted) window.location.reload();
+  });
+  // Coming back to a tab is when another tab's sign-in becomes visible.
+  window.addEventListener('focus', checkSession);
 } else {
   restoreState();
 }
-if (hostedMode) document.getElementById('btn-signout').hidden = false;
+if (hostedMode) {
+  document.getElementById('btn-signout').hidden = false;
+  document.getElementById('btn-signout-clear').hidden = false;
+}
 
 function markerColor(index, total) {
   if (index === 0) return '#16a34a';
@@ -1445,9 +1468,15 @@ function endSession() {
 }
 
 // signOut ends the session on the server first, then goes to the sign-in page.
-function signOut() {
+// With clearLocal (shared computers) it also deletes this account's draft and
+// the UI prefs.
+function signOut(clearLocal) {
   if (!hostedMode || sessionEnded) return;
   leaveEditor();
+  if (clearLocal) {
+    removeDraft();
+    localStorage.removeItem('twisty-ui-prefs');
+  }
   fetch('/auth/logout', { method: 'POST', headers: { 'X-Twisty-CSRF': '1' } })
     .catch(function() {})
     .then(function() { window.location.replace('/login'); });

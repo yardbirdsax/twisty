@@ -17,4 +17,5 @@ document.getElementById('waypoints-add').onclick = startAddWaypoint;
 bindControl('btn-gpx', 'click', function() { exportRoute('gpx'); });
 bindControl('btn-kml', 'click', function() { exportRoute('kml'); });
 bindControl('btn-clear', 'click', function() { clearRoute(); });
-bindControl('btn-signout', 'click', function() { signOut(); });
+bindControl('btn-signout', 'click', function() { signOut(false); });
+bindControl('btn-signout-clear', 'click', function() { signOut(true); });
