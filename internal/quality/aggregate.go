@@ -419,15 +419,7 @@ func SplitAtStraightGaps(ways ScoredWays, thresholdM float64) [][]ScoredSegment 
 	// Flatten all segments from all ways in order, ensuring each segment
 	// carries its parent way's ID (segments created outside ScoreWay, such as
 	// in tests, may have WayID == 0).
-	var all []ScoredSegment
-	for _, w := range ways {
-		for _, seg := range w.Segments {
-			if seg.WayID == 0 {
-				seg.WayID = w.WayID
-			}
-			all = append(all, seg)
-		}
-	}
+	all := FlattenWaySegments(ways)
 	if len(all) == 0 {
 		return nil
 	}
@@ -630,7 +622,11 @@ func DeepCopyWays(ways ScoredWays) ScoredWays {
 // Each returned segment's WayID is set from its parent way if not already set.
 // The input ways are not modified.
 func FlattenWaySegments(ways ScoredWays) []ScoredSegment {
-	var all []ScoredSegment
+	n := 0
+	for _, w := range ways {
+		n += len(w.Segments)
+	}
+	all := make([]ScoredSegment, 0, n)
 	for _, w := range ways {
 		for _, seg := range w.Segments {
 			if seg.WayID == 0 {
