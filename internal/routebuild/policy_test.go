@@ -120,7 +120,7 @@ func TestHostedPublicSurface(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{"GET /auth/callback", "GET /auth/login", "GET /docs", "GET /docs/{$}", "GET /login", "GET /{$}"}
+	want := []string{"GET /auth/callback", "GET /auth/login", "GET /docs", "GET /docs/{$}", "GET /docs/{page}", "GET /login", "GET /{$}"}
 	if len(got) != len(want) {
 		t.Fatalf("public routes = %v, want %v", got, want)
 	}
@@ -195,8 +195,11 @@ func TestHostedSignedOutProbe(t *testing.T) {
 			t.Errorf("GET %s signed out: %d %q, want 200 with public cache headers", path, rec.Code, rec.Header().Get("Cache-Control"))
 		}
 	}
-	if rec := get("/docs/other"); rec.Code == http.StatusOK {
-		t.Errorf("GET /docs/other: %d, want not served", rec.Code)
+	if rec := get("/docs/getting-started"); rec.Code != http.StatusOK {
+		t.Errorf("GET /docs/getting-started signed out: %d, want 200", rec.Code)
+	}
+	if rec := get("/docs/other"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET /docs/other: %d, want 404", rec.Code)
 	}
 	if rec := get("/auth/login"); rec.Code == http.StatusFound && rec.Header().Get("Location") == "/login" {
 		t.Error("/auth/login fell through to the session route")

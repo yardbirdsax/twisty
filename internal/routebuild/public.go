@@ -5,9 +5,8 @@ import (
 	"net/http"
 )
 
-// siteFS holds the pre-built public pages: the landing page at / and the docs
-// under /docs/. They are served from memory with no session, no database and
-// a cacheable response.
+// siteFS holds the pre-built public pages: the landing page at /. They are
+// served from memory with no session, no database and a cacheable response.
 //
 //go:embed site
 var siteFS embed.FS
@@ -24,6 +23,3 @@ func servePublicFile(name string) http.HandlerFunc {
 
 // handleLanding serves the public landing page at exactly "/".
 var handleLanding = servePublicFile("site/index.html")
-
-// handleDocs serves the public docs index at /docs/.
-var handleDocs = servePublicFile("site/docs/index.html")
