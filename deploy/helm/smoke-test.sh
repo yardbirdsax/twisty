@@ -56,8 +56,11 @@ marker="smoke-marker-$$-$RANDOM"
 code "$url/api/geocode?q=$marker" >/dev/null
 if [ -n "${NAMESPACE:-}" ] && [ -n "${RELEASE:-}" ]; then
   sleep 2
-  logs="$(kubectl -n "$NAMESPACE" logs "deploy/$RELEASE" --since=1h 2>&1)"
-  if [ -z "$logs" ]; then
+  if ! logs="$(kubectl -n "$NAMESPACE" logs "deploy/$RELEASE" --since=1h)"; then
+    echo "FAIL kubectl logs failed for deploy/$RELEASE"
+    failures=$((failures + 1))
+    logs=""
+  elif [ -z "$logs" ]; then
     echo "FAIL no logs read from deploy/$RELEASE"
     failures=$((failures + 1))
   fi

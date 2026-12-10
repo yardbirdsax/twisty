@@ -328,4 +328,4 @@ The script cannot sign in. Do these in a browser against `<public-url>` and tick
 
 ## Deployment on k3s behind Cloudflare Tunnel
 
-The private `yardbirdsax/home-k3s` repo (`cluster/k3s01-argocd/twisty/README.md`) holds that cluster's secrets, sync order and Cloudflare Tunnel steps. It follows this runbook; follow its steps for that cluster and use this page for everything else.
+The private [`yardbirdsax/home-k3s`](https://github.com/yardbirdsax/home-k3s) repo ([`cluster/k3s01-argocd/twisty/README.md`](https://github.com/yardbirdsax/home-k3s/blob/trunk/cluster/k3s01-argocd/twisty/README.md)) holds that cluster's secrets, sync order and Cloudflare Tunnel steps. It follows this runbook; follow its steps for that cluster and use this page for everything else.
