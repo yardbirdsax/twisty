@@ -32,7 +32,9 @@ func newScoreLRU(capacity int) *scoreLRU {
 	}
 }
 
-// get returns the ways for key if an entry exists with matching hashes.
+// get returns a copy of the ways for key if an entry exists with matching
+// hashes. Callers (aggregation, deflection filtering) modify segments in
+// place, so the cached segments must never be handed out directly.
 func (l *scoreLRU) get(key, rawTileHash, paramsHash string) (ScoredWays, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -46,15 +48,15 @@ func (l *scoreLRU) get(key, rawTileHash, paramsHash string) (ScoredWays, bool) {
 		return nil, false
 	}
 	l.order.MoveToFront(elem)
-	return entry.ways, true
+	return DeepCopyWays(entry.ways), true
 }
 
-// put stores ways under key, evicting the least recently used entry when full.
+// put stores a copy of ways under key, evicting the least recently used entry when full.
 func (l *scoreLRU) put(key, rawTileHash, paramsHash string, ways ScoredWays) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	entry := &scoreLRUEntry{key: key, rawTileHash: rawTileHash, paramsHash: paramsHash, ways: ways}
+	entry := &scoreLRUEntry{key: key, rawTileHash: rawTileHash, paramsHash: paramsHash, ways: DeepCopyWays(ways)}
 	if elem, ok := l.items[key]; ok {
 		elem.Value = entry
 		l.order.MoveToFront(elem)

@@ -416,3 +416,26 @@ func TestScoreLRU_EvictsLeastRecentlyUsed(t *testing.T) {
 		t.Fatal("a should remain")
 	}
 }
+
+func TestScoreCache_ReadResultMutationDoesNotAffectCache(t *testing.T) {
+	c := &ScoreCache{Dir: t.TempDir(), Precision: 3}
+	tile := Tile{}
+	raw := []byte("raw")
+	written := ScoredWays{{WayID: 1, Segments: []ScoredSegment{{Score: 11}}}}
+
+	if err := c.Write(tile, raw, written); err != nil {
+		t.Fatal(err)
+	}
+	written[0].Segments[0].Score = 0 // mutate the slice passed to Write
+
+	first, ok := c.Read(tile, raw)
+	if !ok || first[0].Segments[0].Score != 11 {
+		t.Fatalf("expected score 11 after Write, got %v ok=%v", first, ok)
+	}
+	first[0].Segments[0].Score = 0 // mutate a slice returned by Read
+
+	second, ok := c.Read(tile, raw)
+	if !ok || second[0].Segments[0].Score != 11 {
+		t.Fatalf("cache was mutated through a returned slice: %v ok=%v", second, ok)
+	}
+}
