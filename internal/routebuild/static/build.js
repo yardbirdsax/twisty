@@ -1468,7 +1468,7 @@ function endSession() {
   window.location.replace('/login');
 }
 
-// signOut ends the session on the server first, then goes to the sign-in page.
+// signOut ends the session on the server first, then goes to the homepage.
 // With clearLocal (shared computers) it also deletes this account's draft and
 // the UI prefs.
 function signOut(clearLocal) {
@@ -1480,7 +1480,7 @@ function signOut(clearLocal) {
   }
   fetch('/auth/logout', { method: 'POST', headers: { 'X-Twisty-CSRF': '1' } })
     .catch(function() {})
-    .then(function() { window.location.replace('/login'); });
+    .then(function() { window.location.replace('/'); });
 }
 
 function saveRoute() {
