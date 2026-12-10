@@ -117,7 +117,8 @@ func TestAdminHandlerServesPrivateRoutesOnly(t *testing.T) {
 		want int
 	}{
 		{"/api/health", http.StatusOK},
-		{"/api/debug/tiles", http.StatusOK},
+		// A small bbox: with none, the handler enumerates tiles for the whole world.
+		{"/api/debug/tiles?bbox=-82.1,35.0,-82.0,35.1", http.StatusOK},
 		{"/debug/pprof/cmdline", http.StatusOK},
 		{"/", http.StatusNotFound},
 		{"/api/export", http.StatusNotFound},
