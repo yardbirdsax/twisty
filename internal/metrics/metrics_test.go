@@ -47,6 +47,22 @@ func TestInstrumentHTTPRouteLabelIsPatternNotPath(t *testing.T) {
 	}
 }
 
+func TestInstrumentHTTPUnknownMethodsShareOneSeries(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/m", func(w http.ResponseWriter, r *http.Request) {})
+	h := InstrumentHTTP(mux, mux)
+	for _, m := range []string{"FOO1", "FOO2", "FOO3"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(m, "/m", nil))
+	}
+	out := scrape(t)
+	if !strings.Contains(out, `method="OTHER",route="/m"} 3`) {
+		t.Errorf("want one OTHER series with count 3:\n%s", out)
+	}
+	if strings.Contains(out, "FOO") {
+		t.Error("raw method leaked into labels")
+	}
+}
+
 func TestTransportRecordsUpstreamAndErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
