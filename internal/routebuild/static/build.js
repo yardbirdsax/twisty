@@ -1198,6 +1198,7 @@ if (hostedMode) {
   restoreState();
 }
 if (hostedMode) {
+  document.getElementById('link-docs').hidden = false;
   document.getElementById('btn-signout').hidden = false;
   document.getElementById('btn-signout-clear').hidden = false;
 }

@@ -38,3 +38,15 @@ func TestDocsLinksResolve(t *testing.T) {
 		}
 	}
 }
+
+// TestDocsHeaderLinksToLandingAndApp keeps the docs header pointing at the
+// landing page and the app.
+func TestDocsHeaderLinksToLandingAndApp(t *testing.T) {
+	rec := httptest.NewRecorder()
+	handleDocs(rec, httptest.NewRequest("GET", "/docs/", nil))
+	for _, want := range []string{`href="/"`, `href="/app"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("docs header is missing %s", want)
+		}
+	}
+}

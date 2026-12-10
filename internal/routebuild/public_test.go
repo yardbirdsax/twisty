@@ -33,3 +33,10 @@ func TestLandingPage(t *testing.T) {
 		t.Errorf("landing page is %d bytes, want it to stay light", len(body))
 	}
 }
+
+// TestBuildPageLinksToDocs checks the app shows a link to the public docs.
+func TestBuildPageLinksToDocs(t *testing.T) {
+	if !strings.Contains(buildHTML, `href="/docs/"`) || !strings.Contains(buildJS, "link-docs") {
+		t.Error("app page is missing the Docs link")
+	}
+}
