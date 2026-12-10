@@ -88,7 +88,11 @@ func loadDocs(fsys embed.FS) ([]docPage, error) {
 		if !ok {
 			return nil, fmt.Errorf("docs/%s: name must be NN-slug.md", e.Name())
 		}
-		title, _, _ := strings.Cut(strings.TrimPrefix(string(src), "# "), "\n")
+		firstLine, _, _ := strings.Cut(string(src), "\n")
+		title, ok := strings.CutPrefix(firstLine, "# ")
+		if !ok {
+			return nil, fmt.Errorf("docs/%s: first line must be a \"# \" title", e.Name())
+		}
 		var body bytes.Buffer
 		if err := goldmark.Convert(src, &body); err != nil {
 			return nil, fmt.Errorf("docs/%s: %w", e.Name(), err)

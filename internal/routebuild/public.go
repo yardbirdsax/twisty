@@ -5,8 +5,8 @@ import (
 	"net/http"
 )
 
-// siteFS holds the pre-built public pages: the landing page at /. They are served from memory with no session, no database and
-// a cacheable response.
+// siteFS holds the pre-built public pages: the landing page at /. They are
+// served from memory with no session, no database and a cacheable response.
 //
 //go:embed site
 var siteFS embed.FS
