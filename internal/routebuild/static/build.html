@@ -61,10 +61,11 @@
     position: absolute; bottom: 12px; right: 12px; z-index: 1000;
     display: flex; gap: 8px;
   }
-  #export-buttons button {
+  #export-buttons button, #export-buttons a {
     background: #1d4ed8; color: white; border: none; border-radius: 6px;
-    padding: 8px 14px; font-size: 12px; font-weight: 500; cursor: pointer;
+    padding: 8px 14px; font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none;
   }
+  #export-buttons a:hover { background: #1e40af; }
   #export-buttons button:disabled { background: #9ca3af; cursor: not-allowed; }
   #export-buttons button:hover:not(:disabled) { background: #1e40af; }
 
@@ -141,6 +142,7 @@
   <button id="btn-gpx" disabled>Export GPX</button>
   <button id="btn-kml" disabled>Export KML</button>
   <button id="btn-clear" disabled style="background:#dc2626;">Clear route</button>
+  <a id="link-docs" href="/docs/" target="_blank" hidden>Docs</a>
   <button id="btn-signout" hidden>Sign out</button>
   <button id="btn-signout-clear" hidden>Sign out and clear local data</button>
 </div>
