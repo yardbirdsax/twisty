@@ -264,4 +264,68 @@ kubectl -n <ns> rollout status deploy/<release>
 | Pod exits at start | Missing key in the Secret, empty `invites.toml`, or both `X` and `X_FILE` set. The log names the cause. |
 | Map stream drops or never updates | Ingress buffering or timeout (step 5.3). |
 
-Out of scope here: the full deployment smoke test (YOBR-58) and the Secret and client reuse notes (YOBR-59).
+## Upgrade and roll back
+
+Upgrade to a newer chart or image with the same values file:
+
+```sh
+helm upgrade <release> deploy/helm/twisty -n <ns> -f values-hosted.yaml --wait --timeout 30m
+```
+
+Roll back:
+
+```sh
+helm history <release> -n <ns>
+helm rollback <release> <revision> -n <ns> --wait
+```
+
+The Valhalla and Overpass volumes survive both, so there is no re-import. Secrets are not part of the release and are not rolled back. `helm uninstall` also leaves the volumes; delete them only to drop the map data (see `deploy/helm/README.md`).
+
+**Check:** run the smoke test below after every upgrade or rollback.
+
+Key rotation, inviting, revoking one person and revoking everyone (bump `epoch`) are in **Operations** above. Do not rotate `oidc-account-key` casually: it orphans every user's browser-local drafts.
+
+## Ingress access logs
+
+The OAuth `code` arrives in the query string of `/auth/callback`. Configure the ingress, proxy or tunnel access log to drop the query on that path, or log the path only. Twisty's own logs never contain query strings or request text. The smoke test greps for a leaked `code=`.
+
+## Smoke test
+
+`deploy/helm/smoke-test.sh` checks the signed-out surface from outside the cluster and exits non-zero on any failed check:
+
+- `/` redirects to `/login`, and `/login` is `200`.
+- Every `/api/*` route answers `401` signed out, for GET and POST.
+- `/healthz`, `/readyz` and `/debug/pprof/` are not served on the public listener.
+
+```sh
+deploy/helm/smoke-test.sh <public-url>
+```
+
+To also grep the pod logs, first do the manual checklist below with a test address, a test coordinate and a test invite email, then run:
+
+```sh
+NAMESPACE=<ns> RELEASE=<release> \
+TEST_ADDRESS='<address you searched>' TEST_COORD='<lat,lon you placed>' TEST_EMAIL='<email you invited>' \
+deploy/helm/smoke-test.sh <public-url>
+```
+
+The logs must contain none of those values and no `code=` parameter. The script runs `kubectl logs` for the last hour, so run it soon after the checklist.
+
+### Manual checklist (real accounts)
+
+The script cannot sign in. Do these in a browser against `<public-url>` and tick each:
+
+- [ ] Sign in with an invited account (step 7).
+- [ ] Sign in with a non-invited account: you land on `/login?error=1`.
+- [ ] Place waypoints in Pennsylvania. Routes and scores appear.
+- [ ] Leave the page idle for 2 or more minutes. The map update stream is still alive through the ingress (place another waypoint; scores still update).
+- [ ] Search an address. Results appear.
+- [ ] Export GPX and KML. Both download.
+- [ ] Revoke the account (see **Revoke one person**) while the stream is open. The tab returns to `/login` within the re-check interval.
+- [ ] Log out. You return to `/login`.
+- [ ] Sign in as two accounts in one browser (separate profiles or sessions). Each sees only its own drafts.
+- [ ] Run the script with log checks, as above.
+
+## Deployment on k3s behind Cloudflare Tunnel
+
+The private [`yardbirdsax/home-k3s`](https://github.com/yardbirdsax/home-k3s) repo ([`cluster/k3s01-argocd/twisty/README.md`](https://github.com/yardbirdsax/home-k3s/blob/trunk/cluster/k3s01-argocd/twisty/README.md)) holds that cluster's secrets, sync order and Cloudflare Tunnel steps. It follows this runbook; follow its steps for that cluster and use this page for everything else.
