@@ -26,6 +26,6 @@ func BenchmarkSplitAtStraightGaps(b *testing.B) {
 	ways := benchWays()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		SplitAtStraightGaps(ways, 400)
+		SplitAtStraightGaps(ways, StraightGapSplitM)
 	}
 }
