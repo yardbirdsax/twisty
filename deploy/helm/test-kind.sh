@@ -22,7 +22,8 @@ for _ in $(seq 30); do
   sleep 1
 done
 test "$(curl -s -o /dev/null -w '%{http_code}' localhost:18080/login)" = 200
-test "$(curl -s -H 'Accept: text/html' -o /dev/null -w '%{http_code} %{redirect_url}' localhost:18080/)" = "302 http://localhost:18080/login"
+test "$(curl -s -H 'Accept: text/html' -o /dev/null -w '%{http_code} %{redirect_url}' localhost:18080/app)" = "302 http://localhost:18080/login"
+test "$(curl -s -o /dev/null -w '%{http_code}' localhost:18080/)" = 200
 
 helm upgrade t twisty -f ci/values.yaml --set resources.requests.cpu=10m --wait --timeout 180s
 helm rollback t 1 --wait --timeout 180s
