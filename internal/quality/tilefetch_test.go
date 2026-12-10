@@ -1058,14 +1058,20 @@ func TestFetchTiledWaysRateLimit(t *testing.T) {
 	}
 }
 
-func TestFetchTiledWaysForTiles_skipParseCachesWithoutParsing(t *testing.T) {
-	body := validOverpassJSON(t)
+// skipParseServer serves a body that is valid JSON but cannot be decoded into
+// an overpassResponse, so any attempt to parse it returns an error.
+func skipParseServer(t *testing.T) *httptest.Server {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(body)
+		fmt.Fprint(w, `{"elements":"not-an-array"}`)
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv
+}
 
+func TestFetchTiledWaysForTiles_skipParseCachesWithoutParsing(t *testing.T) {
+	srv := skipParseServer(t)
 	cache := &TileCache{Dir: t.TempDir(), Precision: 3}
 	tile := Tile{South: 40.0, West: -76.0, North: 40.1, East: -75.9}
 
@@ -1079,12 +1085,47 @@ func TestFetchTiledWaysForTiles_skipParseCachesWithoutParsing(t *testing.T) {
 
 	ways, err := FetchTiledWaysForTiles(context.Background(), []Tile{tile}, cfg)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("expected no error (body must not be parsed), got: %v", err)
 	}
 	if ways != nil {
 		t.Errorf("expected nil ways with SkipParse, got %d", len(ways))
 	}
 	if !cache.Has(tile) {
 		t.Fatal("expected tile to be written to cache")
+	}
+
+	// Without SkipParse the same body fails to parse, proving the assertion above is meaningful.
+	cfg.SkipParse = false
+	cfg.NoCache = true
+	if _, err := FetchTiledWaysForTiles(context.Background(), []Tile{tile}, cfg); err == nil {
+		t.Fatal("expected parse error without SkipParse")
+	}
+}
+
+func TestFetchTiledWaysForTiles_skipParseCancelDuringRateLimitSleep(t *testing.T) {
+	srv := skipParseServer(t)
+	cache := &TileCache{Dir: t.TempDir(), Precision: 3}
+	tile := Tile{South: 40.0, West: -76.0, North: 40.1, East: -75.9}
+
+	cfg := TileFetchConfig{
+		Endpoint:       srv.URL,
+		TileSize:       0.1,
+		Cache:          cache,
+		RateLimitDelay: time.Hour,
+		SkipParse:      true,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	ways, err := FetchTiledWaysForTiles(ctx, []Tile{tile}, cfg)
+	if err != context.DeadlineExceeded {
+		t.Fatalf("expected context.DeadlineExceeded, got: %v", err)
+	}
+	if ways != nil {
+		t.Errorf("expected nil ways with SkipParse, got %d", len(ways))
+	}
+	if !cache.Has(tile) {
+		t.Fatal("expected tile to be cached before the cancelled sleep")
 	}
 }
