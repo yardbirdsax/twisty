@@ -403,7 +403,7 @@ func (s *buildServer) handleConfigJS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *buildServer) handleIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+	if r.URL.Path != "/" && !(s.hosted && r.URL.Path == "/app") {
 		http.NotFound(w, r)
 		return
 	}

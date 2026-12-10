@@ -11,6 +11,10 @@ import (
 // mode. A route missing here is denied, and the coverage test fails.
 var hostedPolicy = hostedauth.Policy{
 	"/":                     hostedauth.RuleSession,
+	"GET /{$}":              hostedauth.RulePublic,
+	"GET /docs":             hostedauth.RulePublic,
+	"GET /docs/{$}":         hostedauth.RulePublic,
+	"GET /app":              hostedauth.RuleSession,
 	"/static/":              hostedauth.RuleSession,
 	"/static/config.js":     hostedauth.RuleSession,
 	"GET /api/session":      hostedauth.RuleSession,
@@ -29,11 +33,16 @@ var hostedPolicy = hostedauth.Policy{
 	"/api/debug/tiles":      hostedauth.RulePrivate,
 }.Merge(hostedauth.AuthRoutes)
 
-// hostedMux is newMux plus the sign-in surface: the login page and the auth
+// hostedMux is newMux plus the public pages (landing at /, docs at /docs/),
+// the editor at /app, and the sign-in surface: the login page and the auth
 // handler's routes. The guard must wrap this mux, not newMux, or /login and
 // /auth/* fall through to "/" (a session route) and sign-in can never start.
 func (s *buildServer) hostedMux(h *hostedauth.Handler) *http.ServeMux {
 	mux := s.newMux()
+	mux.HandleFunc("GET /{$}", handleLanding)          // literal: the coverage test scans for it
+	mux.HandleFunc("GET /docs", handleDocs)            // literal: the coverage test scans for it
+	mux.HandleFunc("GET /docs/{$}", handleDocs)        // literal: the coverage test scans for it
+	mux.HandleFunc("GET /app", s.handleIndex)          // literal: the coverage test scans for it
 	mux.HandleFunc("GET /login", hostedauth.LoginPage) // literal: the coverage test scans for it
 	mux.HandleFunc("GET /api/session", h.Account)      // literal: the coverage test scans for it
 	h.Register(mux)

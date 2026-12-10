@@ -161,13 +161,14 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 			Name: "fake", Issuer: e.idp.srv.URL, ClientID: e2eClientID, ClientSecret: "secret",
 			Scopes: []string{"openid", "email"},
 		},
-		PublicURL:  e2eOrigin,
-		CookieKey:  make([]byte, 32),
-		AccountKey: []byte("0123456789abcdef0123456789abcdef"),
-		Authorize:  list.Authorize,
-		Revalidate: list.Revalidate,
-		Epoch:      list.Epoch,
-		Now:        func() time.Time { return time.Unix(0, e.clock.Load()) },
+		PublicURL:       e2eOrigin,
+		SuccessRedirect: "/app",
+		CookieKey:       make([]byte, 32),
+		AccountKey:      []byte("0123456789abcdef0123456789abcdef"),
+		Authorize:       list.Authorize,
+		Revalidate:      list.Revalidate,
+		Epoch:           list.Epoch,
+		Now:             func() time.Time { return time.Unix(0, e.clock.Load()) },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +279,7 @@ func (b *browser) signIn(claims map[string]any) reply {
 
 func (b *browser) mustSignIn() {
 	b.e.t.Helper()
-	if rec := b.signIn(nil); rec.location() != "/" || !b.has(hostedauth.SessionCookie) {
+	if rec := b.signIn(nil); rec.location() != "/app" || !b.has(hostedauth.SessionCookie) {
 		b.e.t.Fatalf("sign-in failed: %d %q", rec.StatusCode, rec.location())
 	}
 }
@@ -298,7 +299,8 @@ func TestE2ESignedOutSurface(t *testing.T) {
 
 	for pattern, rule := range hostedPolicy {
 		method, path := e2ePolicyPath(pattern)
-		if rule == hostedauth.RulePublic {
+		// "/" is the catch-all; the landing page owns exactly "/" now.
+		if rule == hostedauth.RulePublic || pattern == "/" {
 			continue
 		}
 		var rec reply
@@ -314,7 +316,7 @@ func TestE2ESignedOutSurface(t *testing.T) {
 			if rec.StatusCode != http.StatusNotFound {
 				t.Errorf("%s: %d, want 404 (admin listener only)", pattern, rec.StatusCode)
 			}
-		case path == "/":
+		case path == "/app":
 			if rec.StatusCode != http.StatusFound || rec.location() != "/login" {
 				t.Errorf("%s: %d %q, want redirect to /login", pattern, rec.StatusCode, rec.location())
 			}
@@ -326,7 +328,7 @@ func TestE2ESignedOutSurface(t *testing.T) {
 		if strings.Contains(rec.body, "TWISTY_CONFIG") || strings.Contains(rec.body, "<script") {
 			t.Errorf("%s leaked editor content to a signed-out visitor", pattern)
 		}
-		if method != "GET" || path != "/" {
+		if method != "GET" || path != "/app" {
 			if rec.StatusCode == http.StatusUnauthorized && rec.body != "" {
 				t.Errorf("%s: 401 carries a body %q", pattern, rec.body)
 			}
@@ -356,8 +358,8 @@ func TestE2EHappyPath(t *testing.T) {
 	e := newE2EEnv(t)
 	b := e.newBrowser()
 	cb := b.signIn(nil)
-	if cb.StatusCode != http.StatusFound || cb.location() != "/" {
-		t.Fatalf("callback: %d %q, want redirect to /", cb.StatusCode, cb.location())
+	if cb.StatusCode != http.StatusFound || cb.location() != "/app" {
+		t.Fatalf("callback: %d %q, want redirect to /app", cb.StatusCode, cb.location())
 	}
 	c := b.cookies[hostedauth.SessionCookie]
 	if c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
@@ -367,9 +369,12 @@ func TestE2EHappyPath(t *testing.T) {
 		t.Error("session cookie value exposes the identity")
 	}
 
-	page := b.get("/")
+	page := b.get("/app")
 	if page.StatusCode != http.StatusOK || !strings.Contains(page.body, "/static/config.js") {
-		t.Fatalf("GET /: %d, want the hosted editor", page.StatusCode)
+		t.Fatalf("GET /app: %d, want the hosted editor", page.StatusCode)
+	}
+	if land := b.get("/"); land.StatusCode != http.StatusOK || strings.Contains(land.body, "/static/config.js") {
+		t.Errorf("signed-in GET /: %d, want the public landing page", land.StatusCode)
 	}
 	if cfg := b.api("/static/config.js"); cfg.StatusCode != http.StatusOK || !strings.Contains(cfg.body, "hosted:true") {
 		t.Fatalf("GET /static/config.js: %d %q, want hosted config", cfg.StatusCode, cfg.body)
@@ -472,7 +477,7 @@ func TestE2ELoginRejections(t *testing.T) {
 		b := e.newBrowser()
 		code, state := b.beginLogin(nil)
 		flow := maps.Clone(b.cookies)
-		if rec := b.callback(code, state); rec.location() != "/" {
+		if rec := b.callback(code, state); rec.location() != "/app" {
 			t.Fatalf("first callback: %d %q", rec.StatusCode, rec.location())
 		}
 		replay := e.newBrowser()
@@ -536,8 +541,8 @@ func TestE2EExpiry(t *testing.T) {
 	if rec := b.api("/api/session"); rec.StatusCode != http.StatusUnauthorized {
 		t.Errorf("/api/session after expiry: %d, want 401", rec.StatusCode)
 	}
-	if rec := b.get("/"); rec.StatusCode != http.StatusFound || rec.location() != "/login" {
-		t.Errorf("GET / after expiry: %d %q, want redirect to /login", rec.StatusCode, rec.location())
+	if rec := b.get("/app"); rec.StatusCode != http.StatusFound || rec.location() != "/login" {
+		t.Errorf("GET /app after expiry: %d %q, want redirect to /login", rec.StatusCode, rec.location())
 	}
 }
 
