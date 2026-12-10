@@ -45,6 +45,8 @@ func newBuildCmd() *cobra.Command {
 	f.StringVar(&p.PprofAddr, "pprof-addr", diag.DefaultPprofAddr, `Loopback address for the pprof server; "off" disables it`)
 	f.StringVar(&p.DiagDir, "diag-dir", "", "Directory for automatic high-CPU captures (default: ~/.twisty/diag/)")
 
+	f.StringVar(&p.RecordPath, "record-requests", "", "Append every /api/* request to this JSONL file for later `twisty replay` (local mode only)")
+
 	f.BoolVar(&p.Hosted, "hosted", false, "Serve publicly with invite-only OIDC sign-in (requires the flags below)")
 	f.StringVar(&p.PublicURL, "public-url", "", "Hosted: externally visible https origin, e.g. https://twisty.example")
 	f.StringVar(&p.OIDCIssuer, "oidc-issuer", "", "Hosted: OIDC issuer URL (default: Google)")
