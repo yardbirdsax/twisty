@@ -13,4 +13,4 @@ Both buttons are enabled once your route has at least two waypoints.
 
 ## Sign out
 
-**Sign out** ends your session. **Sign out and clear local data** also removes the route draft stored in your browser, which is useful on a shared computer.
+**Sign out** ends your session. Your route draft and settings stay in your browser, and come back when you sign in again.

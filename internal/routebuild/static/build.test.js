@@ -1930,7 +1930,7 @@ test('hosted: signOut keeps the stored draft', async function() {
   ctx.waypoints = [[40, -75]];
   ctx.saveState();
 
-  ctx.signOut(false);
+  ctx.signOut();
   await flushPromises();
 
   assert.equal(ctx.waypoints.length, 0);
@@ -1938,9 +1938,8 @@ test('hosted: signOut keeps the stored draft', async function() {
   assert.deepEqual(h.replaced, ['/']);
 });
 
-test('hosted: signOut with clearLocal deletes this account\'s draft and the UI prefs only', async function() {
+test('hosted: signOut keeps this account\'s draft and the UI prefs', async function() {
   var storage = sharedStorage();
-  storage._data['twisty-build-state:acct-b'] = 'other';
   storage._data['twisty-ui-prefs'] = '{}';
   var h = hostedAccountCtx(storage, 'acct-a');
   var ctx = loadBuildJS(h.ctx);
@@ -1949,12 +1948,11 @@ test('hosted: signOut with clearLocal deletes this account\'s draft and the UI p
   ctx.waypoints = [[40, -75]];
   ctx.saveState();
 
-  ctx.signOut(true);
+  ctx.signOut();
   await flushPromises();
 
-  assert.equal(storage._data['twisty-build-state:acct-a'], undefined);
-  assert.equal(storage._data['twisty-ui-prefs'], undefined);
-  assert.equal(storage._data['twisty-build-state:acct-b'], 'other');
+  assert.ok(storage._data['twisty-build-state:acct-a']);
+  assert.equal(storage._data['twisty-ui-prefs'], '{}');
   assert.deepEqual(h.replaced, ['/']);
 });
 
