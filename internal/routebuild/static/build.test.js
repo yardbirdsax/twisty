@@ -1700,7 +1700,10 @@ function hostedCtx(respond) {
       return es;
     },
   });
-  ctx.window.location = { replace: function(u) { replaced.push(u); } };
+  h.reloads = 0;
+  h.listeners = {};
+  ctx.window.location = { replace: function(u) { replaced.push(u); }, reload: function() { h.reloads++; } };
+  ctx.window.addEventListener = function(name, fn) { h.listeners[name] = fn; };
   h.ctx = ctx;
   return h;
 }
@@ -1914,6 +1917,99 @@ test('local: the draft keeps the legacy key', function() {
   ctx.waypoints = [[40, -75]];
   ctx.saveState();
   assert.ok(ctx.localStorage._data['twisty-build-state']);
+});
+
+// --- logout, account switching and stale pages (YOBR-91) ---
+
+test('hosted: signOut keeps the stored draft', async function() {
+  var storage = sharedStorage();
+  var h = hostedAccountCtx(storage, 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+  ctx.waypoints = [[40, -75]];
+  ctx.saveState();
+
+  ctx.signOut(false);
+  await flushPromises();
+
+  assert.equal(ctx.waypoints.length, 0);
+  assert.ok(storage._data['twisty-build-state:acct-a']);
+  assert.deepEqual(h.replaced, ['/login']);
+});
+
+test('hosted: signOut with clearLocal deletes this account\'s draft and the UI prefs only', async function() {
+  var storage = sharedStorage();
+  storage._data['twisty-build-state:acct-b'] = 'other';
+  storage._data['twisty-ui-prefs'] = '{}';
+  var h = hostedAccountCtx(storage, 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+  ctx.waypoints = [[40, -75]];
+  ctx.saveState();
+
+  ctx.signOut(true);
+  await flushPromises();
+
+  assert.equal(storage._data['twisty-build-state:acct-a'], undefined);
+  assert.equal(storage._data['twisty-ui-prefs'], undefined);
+  assert.equal(storage._data['twisty-build-state:acct-b'], 'other');
+  assert.deepEqual(h.replaced, ['/login']);
+});
+
+test('hosted: pageshow reloads only when restored from the back/forward cache', async function() {
+  var h = hostedAccountCtx(sharedStorage(), 'acct-a');
+  loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+
+  h.listeners.pageshow({ persisted: false });
+  assert.equal(h.reloads, 0);
+  h.listeners.pageshow({ persisted: true });
+  assert.equal(h.reloads, 1);
+});
+
+test('local: no pageshow handler is installed', function() {
+  var h = hostedCtx(function() { return { status: 200, ok: true }; });
+  loadBuildJS(h.ctx);
+  assert.equal(h.listeners.pageshow, undefined);
+});
+
+test('hosted: a session for a different account clears the route and reloads', async function() {
+  var storage = sharedStorage();
+  var h = hostedAccountCtx(storage, 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+  ctx.waypoints = [[40, -75]];
+  ctx.saveState();
+  var draft = storage._data['twisty-build-state:acct-a'];
+
+  h.ctx.fetch = function() {
+    return Promise.resolve({ status: 200, ok: true, json: function() { return Promise.resolve({ account_id: 'acct-b' }); } });
+  };
+  h.listeners.focus();
+  await flushPromises();
+
+  assert.equal(h.reloads, 1);
+  assert.equal(ctx.waypoints.length, 0);
+  assert.equal(storage._data['twisty-build-state:acct-a'], draft);
+  assert.equal(storage._data['twisty-build-state:acct-b'], undefined);
+});
+
+test('hosted: a session for the same account changes nothing', async function() {
+  var h = hostedAccountCtx(sharedStorage(), 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+  ctx.waypoints = [[40, -75]];
+
+  h.listeners.focus();
+  await flushPromises();
+
+  assert.equal(h.reloads, 0);
+  assert.equal(ctx.waypoints.length, 1);
 });
 
 // --- map renderer ---
