@@ -272,6 +272,10 @@ type buildServer struct {
 	// life of the server so in-flight/failed bookkeeping persists.
 	tiles     *quality.TileSet
 	tilesOnce sync.Once
+
+	// scoreCache is built once so its in-memory LRU persists across requests.
+	scoreCache     *quality.ScoreCache
+	scoreCacheOnce sync.Once
 }
 
 // tileSet returns this server's quality.TileSet, building it on first use
@@ -352,10 +356,13 @@ func (b *sseBroker) broadcast(msg []byte) {
 // tile cache and a score cache sibling directory, matching the layout used by
 // the CLI's scoring pipeline (main.go).
 func (s *buildServer) tileScorer() *quality.TileScorer {
-	scoreCacheDir := filepath.Join(filepath.Dir(s.cacheDir), "scores")
+	s.scoreCacheOnce.Do(func() {
+		scoreCacheDir := filepath.Join(filepath.Dir(s.cacheDir), "scores")
+		s.scoreCache = &quality.ScoreCache{Dir: scoreCacheDir, Precision: tileScoreCachePrecision}
+	})
 	return &quality.TileScorer{
 		TileCache:  s.tileSet().Cache,
-		ScoreCache: &quality.ScoreCache{Dir: scoreCacheDir, Precision: tileScoreCachePrecision},
+		ScoreCache: s.scoreCache,
 	}
 }
 
