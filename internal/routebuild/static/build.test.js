@@ -1792,6 +1792,130 @@ test('hosted: an event stream error asks the server whether the session still ex
   assert.deepEqual(h.replaced, ['/login']);
 });
 
+// --- account-scoped drafts (YOBR-90) ---
+
+// hostedAccountCtx loads the editor as the given account, on top of a shared
+// localStorage. The /api/session response is held until h.release() is called.
+function hostedAccountCtx(storage, accountId) {
+  var h = hostedCtx(function() { return { status: 200, ok: true }; });
+  h.ctx.window.TWISTY_CONFIG.hosted = true;
+  h.ctx.localStorage = storage;
+  var release;
+  var gate = new Promise(function(resolve) { release = resolve; });
+  h.ctx.fetch = function(url) {
+    if (url !== '/api/session') {
+      return Promise.resolve({ status: 200, ok: true, json: function() { return Promise.resolve({}); } });
+    }
+    return gate.then(function() {
+      return { status: 200, ok: true, json: function() { return Promise.resolve({ account_id: accountId }); } };
+    });
+  };
+  h.release = release;
+  h.ctx.localStorage = storage;
+  return h;
+}
+
+function sharedStorage() {
+  return {
+    _data: {},
+    getItem: function(k) { return this._data[k] || null; },
+    setItem: function(k, v) { this._data[k] = v; },
+    removeItem: function(k) { delete this._data[k]; },
+  };
+}
+
+test('hosted: one account\'s draft is never restored for another', async function() {
+  var storage = sharedStorage();
+
+  var a = hostedAccountCtx(storage, 'acct-a');
+  var ctxA = loadBuildJS(a.ctx);
+  a.release();
+  await flushPromises();
+  ctxA.waypoints = [[40, -75], [41, -76]];
+  ctxA.saveState();
+  assert.ok(storage._data['twisty-build-state:acct-a']);
+
+  var b = hostedAccountCtx(storage, 'acct-b');
+  var ctxB = loadBuildJS(b.ctx);
+  b.release();
+  await flushPromises();
+  assert.equal(ctxB.waypoints.length, 0);
+
+  var a2 = hostedAccountCtx(storage, 'acct-a');
+  var ctxA2 = loadBuildJS(a2.ctx);
+  a2.release();
+  await flushPromises();
+  assert.equal(ctxA2.waypoints.length, 2);
+});
+
+test('hosted: nothing is read or written before the account id is known', async function() {
+  var storage = sharedStorage();
+  storage._data['twisty-build-state:acct-a'] = JSON.stringify({ waypoints: [[40, -75]], legs: [] });
+  var h = hostedAccountCtx(storage, 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  var before = JSON.stringify(storage._data);
+
+  ctx.waypoints = [[1, 2]];
+  ctx.saveState();
+
+  assert.equal(JSON.stringify(storage._data), before);
+  assert.equal(ctx.waypoints.length, 1, 'draft must not be restored yet');
+  h.release();
+  await flushPromises();
+  assert.equal(ctx.waypoints.length, 1);
+});
+
+test('hosted: the legacy unscoped draft is deleted and never loaded', async function() {
+  var storage = sharedStorage();
+  storage._data['twisty-build-state'] = JSON.stringify({ waypoints: [[40, -75]], legs: [] });
+  var h = hostedAccountCtx(storage, 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+
+  assert.equal(ctx.waypoints.length, 0);
+  assert.equal(storage._data['twisty-build-state'], undefined);
+  assert.deepEqual(Object.keys(storage._data).filter(function(k) { return k.indexOf('twisty-build-state') === 0; }), []);
+});
+
+test('hosted: Clear deletes only the signed-in account\'s draft', async function() {
+  var storage = sharedStorage();
+  storage._data['twisty-build-state:acct-b'] = 'other';
+  var h = hostedAccountCtx(storage, 'acct-a');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+  ctx.waypoints = [[40, -75]];
+  ctx.saveState();
+  assert.ok(storage._data['twisty-build-state:acct-a']);
+
+  ctx.clearRoute();
+
+  assert.equal(storage._data['twisty-build-state:acct-a'], undefined);
+  assert.equal(storage._data['twisty-build-state:acct-b'], 'other');
+});
+
+test('hosted: stored keys and values do not contain the raw sub or email', async function() {
+  var storage = sharedStorage();
+  var h = hostedAccountCtx(storage, 'opaque123');
+  var ctx = loadBuildJS(h.ctx);
+  h.release();
+  await flushPromises();
+  ctx.waypoints = [[40, -75]];
+  ctx.saveState();
+
+  var all = JSON.stringify(storage._data);
+  assert.ok(all.indexOf('opaque123') !== -1);
+  assert.ok(all.indexOf('@') === -1);
+});
+
+test('local: the draft keeps the legacy key', function() {
+  var ctx = loadBuildJS(makeCtx());
+  ctx.waypoints = [[40, -75]];
+  ctx.saveState();
+  assert.ok(ctx.localStorage._data['twisty-build-state']);
+});
+
 // --- map renderer ---
 
 test('map uses the canvas renderer so tens of thousands of segments are not SVG paths', function() {
