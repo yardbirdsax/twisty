@@ -20,6 +20,22 @@ var hostedMode = !!window.TWISTY_CONFIG.hosted;
 // sessionEnded is set once the session is over. From then on nothing is saved
 // to the stored draft and no route is shown.
 var sessionEnded = false;
+// accountId is the opaque id from /api/session. Hosted drafts are stored under
+// it, so until it is known there is no draft key and nothing is read or written.
+var accountId = null;
+var LEGACY_DRAFT_KEY = 'twisty-build-state';
+
+// draftKey is the localStorage key of the current draft, or null when a hosted
+// page does not yet know whose draft it is.
+function draftKey() {
+  if (!hostedMode) return LEGACY_DRAFT_KEY;
+  return accountId ? LEGACY_DRAFT_KEY + ':' + accountId : null;
+}
+
+function removeDraft() {
+  var key = draftKey();
+  if (key) localStorage.removeItem(key);
+}
 
 var labelCache = {};
 var activeSlotIndex = -1;
@@ -310,7 +326,7 @@ function removeWaypoint(i) {
   renderWaypointList();
   reroute();
   if (waypoints.length === 0) {
-    localStorage.removeItem('twisty-build-state');
+    removeDraft();
   }
 }
 
@@ -931,7 +947,8 @@ map.on('moveend zoomend', function() {
 loadVisibleSegments();
 
 function saveState() {
-  if (sessionEnded) return;
+  var key = draftKey();
+  if (sessionEnded || !key) return;
   try {
     var center = map.getCenter();
     var state = {
@@ -941,7 +958,7 @@ function saveState() {
       legs: legs,
       labelCache: labelCache
     };
-    localStorage.setItem('twisty-build-state', JSON.stringify(state));
+    localStorage.setItem(key, JSON.stringify(state));
   } catch(e) {}
 }
 
@@ -1077,24 +1094,26 @@ function loadPrefs() {
 }
 
 function restoreState() {
-  var raw = localStorage.getItem('twisty-build-state');
+  var key = draftKey();
+  if (!key) return;
+  var raw = localStorage.getItem(key);
   if (!raw) return;
   var state;
   try {
     state = JSON.parse(raw);
   } catch(e) {
-    localStorage.removeItem('twisty-build-state');
+    localStorage.removeItem(key);
     return;
   }
   if (!state || !Array.isArray(state.waypoints) || !Array.isArray(state.legs)) {
-    localStorage.removeItem('twisty-build-state');
+    localStorage.removeItem(key);
     return;
   }
   var valid = state.legs.every(function(leg) {
     return leg === null || (leg && Array.isArray(leg.points));
   });
   if (!valid) {
-    localStorage.removeItem('twisty-build-state');
+    localStorage.removeItem(key);
     return;
   }
   applyRouteState(state);
@@ -1142,7 +1161,22 @@ function applyRouteState(state) {
 }
 
 loadPrefs();
-restoreState();
+if (hostedMode) {
+  // The draft is only touched once the server has said whose it is.
+  authFetch('/api/session')
+    .then(function(resp) { return resp.ok ? resp.json() : null; })
+    .then(function(session) {
+      if (sessionEnded || !session || !session.account_id) return;
+      accountId = session.account_id;
+      // The unscoped draft may belong to anyone who used this browser, so it is
+      // dropped, never loaded or moved into an account.
+      localStorage.removeItem(LEGACY_DRAFT_KEY);
+      restoreState();
+    })
+    .catch(function() {});
+} else {
+  restoreState();
+}
 if (hostedMode) document.getElementById('btn-signout').hidden = false;
 
 function markerColor(index, total) {
@@ -1382,7 +1416,7 @@ function resetRouteView() {
 
 function clearRoute() {
   resetRouteView();
-  localStorage.removeItem('twisty-build-state');
+  removeDraft();
   requestScore();
 }
 
