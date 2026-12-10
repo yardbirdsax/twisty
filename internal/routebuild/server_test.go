@@ -2,11 +2,14 @@
 package routebuild
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -353,6 +356,84 @@ func TestHandleExport_badFormat(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestHandleExport_noStore(t *testing.T) {
+	srv := &buildServer{}
+	for _, body := range []string{
+		`{"format":"gpx","waypoints":[],"legs":[]}`,
+		`{"format":"csv"}`,
+		`not json`,
+	} {
+		w := httptest.NewRecorder()
+		srv.handleExport(w, httptest.NewRequest("POST", "/api/export", strings.NewReader(body)))
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("body %q: Cache-Control = %q, want no-store", body, cc)
+		}
+	}
+}
+
+func TestHandleExport_malformedJSON(t *testing.T) {
+	srv := &buildServer{}
+	w := httptest.NewRecorder()
+	srv.handleExport(w, httptest.NewRequest("POST", "/api/export", strings.NewReader(`{"format":`)))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestHandleExport_oversizedBody(t *testing.T) {
+	srv := &buildServer{}
+	// Same wrapper the hosted public listener uses.
+	h := limitRequests(http.HandlerFunc(srv.handleExport))
+	body := `{"format":"gpx","waypoints":[],"legs":[],"pad":"` + strings.Repeat("a", maxBodyBytes) + `"}`
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/api/export", strings.NewReader(body)))
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413, got %d", w.Code)
+	}
+}
+
+// An export must not write files or log route coordinates.
+func TestHandleExport_noFilesNoCoordLogs(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(prev)
+
+	// Capture stderr, where the handler reports write errors.
+	r, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStderr := os.Stderr
+	os.Stderr = wr
+
+	srv := &buildServer{}
+	body := `{"format":"gpx","waypoints":[{"lat":40.123456,"lon":-75.654321}],"legs":[{"points":[[40.123456,-75.654321],[40.2,-75.7]]}]}`
+	w := httptest.NewRecorder()
+	srv.handleExport(w, httptest.NewRequest("POST", "/api/export", strings.NewReader(body)))
+
+	os.Stderr = oldStderr
+	wr.Close()
+	var stderr bytes.Buffer
+	stderr.ReadFrom(r)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 0 {
+		t.Errorf("export wrote files: %v", entries)
+	}
+	for _, out := range []string{logs.String(), stderr.String()} {
+		if strings.Contains(out, "40.123456") || strings.Contains(out, "75.654321") {
+			t.Errorf("coordinates leaked into logs: %q", out)
+		}
 	}
 }
 
