@@ -64,14 +64,15 @@ The Client ID is not secret and goes into Helm values. The Client secret goes on
 
 ## 4. Secret
 
-The chart reads one existing Secret (`existingSecret`) mounted at `/etc/twisty`. It must have these four keys:
+The chart reads one existing Secret (`existingSecret`) mounted at `/etc/twisty`. It must have these three keys:
 
 | Secret key | Becomes | Setting the chart passes |
 |---|---|---|
 | `oidc-client-secret` | `/etc/twisty/oidc-client-secret` | `TWISTY_OIDC_CLIENT_SECRET_FILE` |
 | `oidc-cookie-key` | `/etc/twisty/oidc-cookie-key` | `TWISTY_OIDC_COOKIE_KEY_FILE` |
 | `oidc-account-key` | `/etc/twisty/oidc-account-key` | `TWISTY_OIDC_ACCOUNT_KEY_FILE` |
-| `invites.toml` | `/etc/twisty/invites.toml` | `--invites=/etc/twisty/invites.toml` |
+
+The invite allowlist is not in the Secret. It lives in the chart value `invitesToml` (step 4a), which the chart renders into a ConfigMap mounted at `/etc/twisty-invites` and passes as `--invites=/etc/twisty-invites/invites.toml`.
 
 Twisty refuses these three secrets on the command line. It reads each from the environment (`TWISTY_OIDC_CLIENT_SECRET`, `TWISTY_OIDC_COOKIE_KEY`, `TWISTY_OIDC_ACCOUNT_KEY`) or from the file named by the same variable plus `_FILE`. Setting both for one secret is an error. The chart uses the `_FILE` form.
 
@@ -82,9 +83,9 @@ Twisty refuses these three secrets on the command line. It reads each from the e
 - Rotating the cookie key signs everyone out but does not change account ids.
 - One-time change at deploy: account ids are now derived from this key rather than the cookie key, so existing ids change once.
 
-### 4a. Write the invite file
+### 4a. Write the invite list
 
-Create `invites.toml` in a scratch directory outside the repo. Emails are not secret but are personal data.
+Put the allowlist in your Helm values as `invitesToml` (step 6). Emails are not secret, but they are personal data, so keep the values file in a private repo.
 
 ```toml
 epoch = 1
@@ -101,9 +102,11 @@ email = "<friend@example.com>"
 
 Rules the server enforces: at least one entry or Twisty will not start; `email` must be a bare address (no display name); no duplicate emails; `role` is `user` or `operator`; unknown keys are rejected. Make yourself `operator`: only operators can call `/api/refresh-viewport`, which clears the shared tile cache.
 
+`helm lint` and the chart's CI check `invitesToml` with the app's own loader, so an invalid list fails at render time rather than at pod start.
+
 ### 4b. Create the Secret
 
-Run from the scratch directory. The two keys are generated inline and never written to disk. Paste the client secret when prompted (`-s` hides it).
+The two generated keys are never written to disk. Paste the client secret when prompted (`-s` hides it).
 
 ```sh
 read -rs GOOGLE_CLIENT_SECRET; echo
@@ -111,12 +114,11 @@ kubectl create namespace <ns>
 kubectl -n <ns> create secret generic <secret> \
   --from-literal=oidc-client-secret="$GOOGLE_CLIENT_SECRET" \
   --from-literal=oidc-cookie-key="$(openssl rand -base64 32)" \
-  --from-literal=oidc-account-key="$(openssl rand -base64 32)" \
-  --from-file=invites.toml=./invites.toml
+  --from-literal=oidc-account-key="$(openssl rand -base64 32)"
 unset GOOGLE_CLIENT_SECRET
 ```
 
-Skip `create namespace` if it exists. If your cluster uses a secret manager (External Secrets, Sealed Secrets), produce a Secret with the same four keys instead.
+Skip `create namespace` if it exists. If your cluster uses a secret manager (External Secrets, Sealed Secrets), produce a Secret with the same three keys instead.
 
 **Check:**
 
@@ -124,7 +126,7 @@ Skip `create namespace` if it exists. If your cluster uses a secret manager (Ext
 kubectl -n <ns> get secret <secret> -o json | jq '.data | keys'
 ```
 
-prints exactly `["invites.toml","oidc-account-key","oidc-client-secret","oidc-cookie-key"]`. Do not print the values.
+prints exactly `["oidc-account-key","oidc-client-secret","oidc-cookie-key"]`. Do not print the values.
 
 ## 5. DNS and TLS
 
@@ -143,7 +145,7 @@ git clone https://github.com/yardbirdsax/twisty.git
 cd twisty
 ```
 
-Save the following as `values-hosted.yaml` in that root (no secrets in it; the client ID is public). `<client-id>` is the full Client ID copied in step 3, suffix included, e.g. `123456-abc.apps.googleusercontent.com`. Do not add the suffix again.
+Save the following as `values-hosted.yaml` in that root (no secrets in it; the client ID is public, and the invite list is not secret). `<client-id>` is the full Client ID copied in step 3, suffix included, e.g. `123456-abc.apps.googleusercontent.com`. Do not add the suffix again.
 
 ```yaml
 publicUrl: <public-url>
@@ -151,6 +153,12 @@ existingSecret: <secret>
 oidc:
   clientId: <client-id>
   # leave issuer unset: the default is Google
+invitesToml: |
+  epoch = 1
+
+  [[invite]]
+  email = "<your-google-email>"
+  role = "operator"
 ingress:
   enabled: true
   className: <ingress-class>
@@ -195,22 +203,21 @@ curl -s -o /dev/null -w '%{http_code}\n' <public-url>/login
 Signed in, in a browser:
 
 1. Open `<public-url>/`. You land on the sign-in page. Click the Google button.
-2. Pick the Google account whose address is in `invites.toml`. Approve. You return to the editor.
+2. Pick the Google account whose address is in `invitesToml`. Approve. You return to the editor.
 3. In DevTools > Application > Cookies, `__Host-twisty_session` exists (HttpOnly, Secure).
 4. Use the logout control. You return to `/login`; the cookie is gone.
-5. Sign in again with a Google account that is **not** in `invites.toml`. You land on `/login?error=1`, and `kubectl -n <ns> logs deploy/<release> | grep "login rejected"` shows the rejection.
+5. Sign in again with a Google account that is **not** in `invitesToml`. You land on `/login?error=1`, and `kubectl -n <ns> logs deploy/<release> | grep "login rejected"` shows the rejection.
 
 **Check:** steps 2, 4 and 5 behave as stated. Step 5 proves the allowlist is enforced. Step 2 satisfies "real-Google login works end to end".
 
 ## Operations
 
-After any edit to `invites.toml`, update the Secret and wait about a minute. Kubelet syncs Secret mounts on its own schedule, then Twisty polls the file every 5 s. No restart.
+To change the allowlist, edit `invitesToml` in your values file and deploy it (for a GitOps cluster, a one-line PR that adds an `[[invite]]` entry). The chart updates the invites ConfigMap. No pod restart is needed: kubelet syncs ConfigMap mounts on its own schedule (about a minute), then Twisty polls the file every 5 s.
 
-Update command (run from the scratch directory with the edited file):
+Upgrade with the edited values file:
 
 ```sh
-kubectl -n <ns> patch secret <secret> --type merge \
-  -p "{\"data\":{\"invites.toml\":\"$(base64 < invites.toml | tr -d '\n')\"}}"
+helm upgrade <release> deploy/helm/twisty -n <ns> -f values-hosted.yaml --wait --timeout 30m
 ```
 
 Confirm the reload:
@@ -219,19 +226,19 @@ Confirm the reload:
 kubectl -n <ns> logs deploy/<release> | grep "invites:"
 ```
 
-A good reload logs `invites: reloaded entries=<n> epoch=<e>`. A bad file logs `invites: reload failed; keeping last good list`: the old list stays in force, so fix the file and update again.
+A good reload logs `invites: reloaded entries=<n> epoch=<e>`. A bad file logs `invites: reload failed; keeping last good list`: the old list stays in force, so fix `invitesToml` and deploy again.
 
 ### Invite someone
 
-Add a `[[invite]]` block with their Google account email, update the Secret, confirm the reload. Their first sign-in works with no restart. Emails are matched case-insensitively and the Google account email must be verified.
+Add a `[[invite]]` block with their Google account email to `invitesToml`, deploy, confirm the reload. Their first sign-in works with no restart. Emails are matched case-insensitively and the Google account email must be verified.
 
 ### Revoke one person
 
-Delete their `[[invite]]` block (or set `expires` to a past date), update the Secret, confirm the reload. The next request from them is rejected, and any open map stream closes within the re-check interval. **Check:** their browser returns to `/login`.
+Delete their `[[invite]]` block (or set `expires` to a past date) from `invitesToml`, deploy, confirm the reload. The next request from them is rejected, and any open map stream closes within the re-check interval. **Check:** their browser returns to `/login`.
 
 ### Revoke everyone
 
-Increase `epoch` in `invites.toml` (e.g. `1` to `2`), update the Secret, confirm the reload log shows the new epoch. Every existing session is rejected and everyone signs in again.
+Increase `epoch` in `invitesToml` (e.g. `1` to `2`), deploy, confirm the reload log shows the new epoch. Every existing session is rejected and everyone signs in again.
 
 ### Rotate keys
 
@@ -260,8 +267,8 @@ kubectl -n <ns> rollout status deploy/<release>
 |---|---|
 | Google shows `redirect_uri_mismatch` | Redirect URI in step 3 differs from `publicUrl` + `/auth/callback`. |
 | Google shows "access blocked" or "app not verified" | App still in Testing and the user is not under Test users, or Production needs verification (step 2). |
-| Lands on `/login?error=1` for an invited user | Not in `invites.toml`, expired, or email not verified. Check `login rejected` in the logs. |
-| Pod exits at start | Missing key in the Secret, empty `invites.toml`, or both `X` and `X_FILE` set. The log names the cause. |
+| Lands on `/login?error=1` for an invited user | Not in `invitesToml`, expired, or email not verified. Check `login rejected` in the logs. |
+| Pod exits at start | Missing key in the Secret, empty or invalid `invitesToml`, or both `X` and `X_FILE` set. The log names the cause. |
 | Map stream drops or never updates | Ingress buffering or timeout (step 5.3). |
 
 ## Upgrade and roll back
