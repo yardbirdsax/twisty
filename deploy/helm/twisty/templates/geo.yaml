@@ -1,6 +1,8 @@
 {{- if .Values.geo.enabled }}
-{{- $region := .Values.geo.region }}
-{{- $pbf := printf "https://download.geofabrik.de/%s-latest.osm.pbf" $region }}
+{{- $urls := list }}
+{{- range .Values.geo.regions }}
+{{- $urls = append $urls (printf "https://download.geofabrik.de/%s-latest.osm.pbf" .) }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -44,14 +46,16 @@ spec:
             - |
               [ -f /data/.imported ] && exit 0
               rm -rf /data/tiles
-              curl -fsSL -o /data/region.osm.pbf {{ $pbf | quote }}
+              {{- range $i, $url := $urls }}
+              curl -fsSL -o /data/region{{ $i }}.osm.pbf {{ $url | quote }}
+              {{- end }}
               valhalla_build_config --mjolnir-tile-dir /data/tiles \
                 --mjolnir-timezone /data/timezones.sqlite \
                 --mjolnir-admin /data/admins.sqlite > /data/valhalla.json
               valhalla_build_timezones /data/valhalla.json > /data/timezones.sqlite
-              valhalla_build_admins --config /data/valhalla.json /data/region.osm.pbf
-              valhalla_build_tiles -c /data/valhalla.json /data/region.osm.pbf
-              rm /data/region.osm.pbf
+              valhalla_build_admins --config /data/valhalla.json /data/region*.osm.pbf
+              valhalla_build_tiles -c /data/valhalla.json /data/region*.osm.pbf
+              rm /data/region*.osm.pbf
               touch /data/.imported
           {{- with .Values.geo.valhalla.resources }}
           resources:
@@ -131,10 +135,18 @@ spec:
           env:
             - name: OVERPASS_MODE
               value: init
+            # The image downloads the first region as the planet file; the
+            # preprocess step downloads the others and merges them all.
             - name: OVERPASS_PLANET_URL
-              value: {{ $pbf | quote }}
+              value: {{ first $urls | quote }}
             - name: OVERPASS_PLANET_PREPROCESS
-              value: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
+              value: >-
+                mv /db/planet.osm.bz2 /db/region0.osm.pbf
+                {{- range $i, $url := rest $urls }}
+                && curl -fsSL -o /db/region{{ add $i 1 }}.osm.pbf {{ $url | quote }}
+                {{- end }}
+                && osmium merge -o /db/planet.osm.bz2 /db/region*.osm.pbf
+                && rm /db/region*.osm.pbf
             - name: OVERPASS_USE_AREAS
               value: "false"
             - name: OVERPASS_META
