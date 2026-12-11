@@ -167,9 +167,3 @@ func FetchRoutesFromURL(baseURL string, origin, dest geo.Coord) ([]Route, error)
 
 	return routes, nil
 }
-
-// FetchRoutes requests route alternatives from the Valhalla routing engine
-// and returns decoded Route structs. Routes avoid highways (use_highways=0).
-func FetchRoutes(origin, dest geo.Coord) ([]Route, error) {
-	return FetchRoutesFromURL(ValhallaBaseURL, origin, dest)
-}

@@ -69,11 +69,3 @@ func (l *scoreLRU) put(key, rawTileHash, paramsHash string, ways ScoredWays) {
 		delete(l.items, oldest.Value.(*scoreLRUEntry).key)
 	}
 }
-
-// clear removes all entries.
-func (l *scoreLRU) clear() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.order.Init()
-	l.items = make(map[string]*list.Element)
-}

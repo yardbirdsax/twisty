@@ -201,38 +201,3 @@ func TestFetchRoutesValhalla_Unit_ZeroAlternates(t *testing.T) {
 		t.Fatalf("expected 1 route, got %d", len(routes))
 	}
 }
-
-func TestFetchRoutesValhalla_Integration(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping integration test")
-	}
-	// Royersford, PA to Gettysburg, PA
-	origin := geo.Coord{Lat: 40.1887, Lon: -75.5380}
-	dest := geo.Coord{Lat: 39.8309, Lon: -77.2311}
-
-	routes, err := FetchRoutes(origin, dest)
-	if err != nil {
-		t.Fatalf("FetchRoutes returned error: %v", err)
-	}
-	if len(routes) == 0 {
-		t.Fatal("expected at least one route, got none")
-	}
-	r := routes[0]
-	if len(r.Points) <= 10 {
-		t.Errorf("expected more than 10 points, got %d", len(r.Points))
-	}
-	if r.Duration <= 0 {
-		t.Errorf("Duration = %v, want > 0", r.Duration)
-	}
-	if r.Distance <= 0 {
-		t.Errorf("Distance = %v, want > 0", r.Distance)
-	}
-
-	// First decoded point should be near Royersford, PA (~40.19N, 75.54W).
-	p0 := r.Points[0]
-	const tolerance = 0.05 // degrees (~5 km) — catches precision-5 vs precision-6 mismatch while allowing for routing snap
-	if math.Abs(p0.Lat-40.19) > tolerance || math.Abs(p0.Lon-(-75.54)) > tolerance {
-		t.Errorf("first point %v is not near Royersford, PA (40.19, -75.54); "+
-			"this may indicate wrong polyline precision", p0)
-	}
-}

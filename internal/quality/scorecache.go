@@ -87,15 +87,6 @@ func (c *ScoreCache) Has(t Tile) bool {
 	return err == nil
 }
 
-// ClearAll removes and recreates the cache directory.
-func (c *ScoreCache) ClearAll() error {
-	c.memory().clear()
-	if err := os.RemoveAll(c.Dir); err != nil {
-		return err
-	}
-	return os.MkdirAll(c.Dir, 0o755)
-}
-
 // Read loads a cache entry and validates both hashes. Returns the cached
 // scored ways and true if valid, or nil and false if the cache misses.
 func (c *ScoreCache) Read(t Tile, rawTileData []byte) (ScoredWays, bool) {

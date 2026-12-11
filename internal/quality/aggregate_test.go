@@ -1264,8 +1264,8 @@ func TestOrderWays_DisconnectedSubgraph(t *testing.T) {
 func TestFindStartIndex_PicksLowerLatTerminus(t *testing.T) {
 	t.Parallel()
 	south := geo.Coord{Lat: 44.000, Lon: -72.0}
-	mid1  := geo.Coord{Lat: 44.001, Lon: -72.0}
-	mid2  := geo.Coord{Lat: 44.002, Lon: -72.0}
+	mid1 := geo.Coord{Lat: 44.001, Lon: -72.0}
+	mid2 := geo.Coord{Lat: 44.002, Lon: -72.0}
 	north := geo.Coord{Lat: 44.003, Lon: -72.0}
 
 	ways := ScoredWays{
@@ -1294,8 +1294,8 @@ func TestFindStartIndex_PicksLowerLatTerminus(t *testing.T) {
 func TestFindStartIndex_PicksLowerLatTerminus_ReverseInput(t *testing.T) {
 	t.Parallel()
 	south := geo.Coord{Lat: 44.000, Lon: -72.0}
-	mid1  := geo.Coord{Lat: 44.001, Lon: -72.0}
-	mid2  := geo.Coord{Lat: 44.002, Lon: -72.0}
+	mid1 := geo.Coord{Lat: 44.001, Lon: -72.0}
+	mid2 := geo.Coord{Lat: 44.002, Lon: -72.0}
 	north := geo.Coord{Lat: 44.003, Lon: -72.0}
 
 	// Ways provided in reverse geographic order.
@@ -1324,8 +1324,8 @@ func TestFindStartIndex_PicksLowerLatTerminus_ReverseInput(t *testing.T) {
 func TestOrderWays_Deterministic(t *testing.T) {
 	t.Parallel()
 	south := geo.Coord{Lat: 44.000, Lon: -72.0}
-	mid1  := geo.Coord{Lat: 44.001, Lon: -72.0}
-	mid2  := geo.Coord{Lat: 44.002, Lon: -72.0}
+	mid1 := geo.Coord{Lat: 44.001, Lon: -72.0}
+	mid2 := geo.Coord{Lat: 44.002, Lon: -72.0}
 	north := geo.Coord{Lat: 44.003, Lon: -72.0}
 
 	ways := ScoredWays{
