@@ -3,8 +3,8 @@
 ## Bundled Valhalla and Overpass
 
 `geo.enabled` (default `true`) runs Valhalla and Overpass as StatefulSets next to
-Twisty, ClusterIP only, importing `geo.region` (default
-`north-america/us/pennsylvania`) from Geofabrik on first start. Twisty stays not
+Twisty, ClusterIP only, importing every extract in `geo.regions` (default
+`[north-america/us/pennsylvania]`) from Geofabrik on first start. Twisty stays not
 ready (`/readyz`) until both answer. Set `geo.enabled=false` and `valhallaUrl` /
 `overpassUrl` to use external services instead.
 
@@ -37,4 +37,7 @@ kubectl delete pvc data-<release>-valhalla-0 data-<release>-overpass-0
 helm upgrade <release> <chart> --reuse-values   # recreates both and re-imports
 ```
 
-To import a different region, change `geo.region` and refresh the same way.
+To add or change regions, edit `geo.regions` and refresh the same way. Several
+regions are merged with osmium into one PBF (Valhalla, via a `download` init
+container) or one Overpass database, so size
+the volumes and memory requests for the combined data.

@@ -35,10 +35,12 @@ invitesToml: ""
 # deploy/helm/README.md.
 geo:
   enabled: true
-  # Geofabrik path of the extract, without the -latest.osm.pbf suffix.
-  region: north-america/us/pennsylvania
+  # Geofabrik paths of the extracts, without the -latest.osm.pbf suffix. All
+  # are merged into one Valhalla tile set and one Overpass database.
+  regions:
+    - north-america/us/pennsylvania
   # Sizes and requests come from a measured Pennsylvania import (see
-  # deploy/helm/README.md). Another region needs its own measurement.
+  # deploy/helm/README.md). Other regions need their own measurement.
   valhalla:
     image: ghcr.io/valhalla/valhalla:3.9.3
     size: 5Gi
