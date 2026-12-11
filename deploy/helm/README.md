@@ -47,17 +47,23 @@ pod's own volume (same node) while the old data keeps serving, refuse to swap
 in an empty result, and end by restarting the Twisty Deployment so its
 in-memory tile cache is empty. Neither StatefulSet restarts when regions change
 (they read the ConfigMap), and a re-run for the same set does nothing. A volume
-with data but no `regions.sha` marker is adopted as current on the first run.
+with data but no `regions.sha` marker (every volume from before this feature)
+makes the Job fail unless `geo.regionSwap.currentRegions` names the regions it
+was built for: set it to the old regions in the same change that edits
+`geo.regions`. Nothing is adopted automatically.
 
 Overpass: builds `/db/db-new` with `geo.regionSwap.flushSize` (default 2, a 2Gi
 memory limit; allow hours for large regions) and requires highway ways inside
 the extract's header bounding box. The swap moves `/db/db` to `/db/db-old`,
 moves the new data into place, records `/db/regions.sha` and kills the
-dispatcher, which supervisord restarts on the new data (a few seconds of 502s).
+dispatcher, which supervisord restarts on the new data. This is not zero
+downtime: expect a few seconds of 502s from Overpass.
 
 Valhalla: builds `/data/tiles-new` and `/data/admins-new.sqlite` (the build
-needs several GiB; `geo.regionSwap.valhallaResources` requests only 1Gi so it
-schedules beside the serving pod, so it relies on free node memory) and requires
+peaked near 7Gi for Pennsylvania; `geo.regionSwap.valhallaResources` requests 1Gi
+so it schedules beside the serving pod and limits it to 8Gi, so it needs about
+8Gi of real free memory on that node and fails by itself, leaving the old tiles
+serving, if it is larger) and requires
 at least one tile. The swap moves `tiles` and `admins.sqlite` to `*-old`, moves
 the new ones in, records `/data/regions.sha` and deletes the Valhalla pod,
 because the service caches tiles it has read. Routing is unavailable for the

@@ -74,7 +74,8 @@ spec:
       initContainers:
         # Builds /db/db-new next to the live /db/db. Skips when the volume
         # already holds this region set, or has no data yet (the first start
-        # imports it). A volume with data but no marker is adopted as current.
+        # imports it). A volume with data but no marker fails unless
+        # geo.regionSwap.currentRegions says what it was built for.
         - name: build
           image: {{ .Values.geo.overpass.image | quote }}
           env:
@@ -83,6 +84,11 @@ spec:
                 configMapKeyRef:
                   name: {{ .Release.Name }}-geo-regions
                   key: regions-sha
+            - name: CURRENT_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: current-sha
             - name: REGION_URLS
               valueFrom:
                 configMapKeyRef:
@@ -102,9 +108,11 @@ spec:
                 exit 0
               fi
               if [ ! -f /db/regions.sha ]; then
-                echo "adopting existing data as ${REGIONS_SHA}"
-                echo "${REGIONS_SHA}" > /db/regions.sha
-                exit 0
+                if [ -z "${CURRENT_SHA}" ]; then
+                  echo "no /db/regions.sha: set geo.regionSwap.currentRegions to the regions this volume was built for"
+                  exit 1
+                fi
+                echo "${CURRENT_SHA}" > /db/regions.sha
               fi
               if [ "$(cat /db/regions.sha)" = "${REGIONS_SHA}" ]; then
                 echo "already ${REGIONS_SHA}"
@@ -214,6 +222,11 @@ spec:
                 configMapKeyRef:
                   name: {{ .Release.Name }}-geo-regions
                   key: regions-sha
+            - name: CURRENT_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: current-sha
             - name: REGION_URLS
               valueFrom:
                 configMapKeyRef:
@@ -228,9 +241,11 @@ spec:
                 touch /data/.swap-skip; exit 0
               fi
               if [ ! -f /data/regions.sha ]; then
-                echo "adopting existing data as ${REGIONS_SHA}"
-                echo "${REGIONS_SHA}" > /data/regions.sha
-                touch /data/.swap-skip; exit 0
+                if [ -z "${CURRENT_SHA}" ]; then
+                  echo "no /data/regions.sha: set geo.regionSwap.currentRegions to the regions this volume was built for"
+                  exit 1
+                fi
+                echo "${CURRENT_SHA}" > /data/regions.sha
               fi
               if [ "$(cat /data/regions.sha)" = "${REGIONS_SHA}" ]; then
                 echo "already ${REGIONS_SHA}"

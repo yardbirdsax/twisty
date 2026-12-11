@@ -16,6 +16,9 @@ data:
   # Identifies the region set. The region-swap Job rebuilds Overpass when this
   # differs from the hash recorded on the volume.
   regions-sha: {{ sortAlpha .Values.geo.regions | join "," | sha256sum | trunc 10 | quote }}
+  # Hash of geo.regionSwap.currentRegions: what a volume without a marker was
+  # built for. Empty when unset.
+  current-sha: {{ ternary (sortAlpha .Values.geo.regionSwap.currentRegions | join "," | sha256sum | trunc 10) "" (not (empty .Values.geo.regionSwap.currentRegions)) | quote }}
   region-urls: {{ join " " $urls | quote }}
   flush-size: {{ .Values.geo.regionSwap.flushSize | quote }}
   # The first Overpass start downloads the first region as the planet file; the
