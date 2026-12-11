@@ -38,5 +38,6 @@ helm upgrade <release> <chart> --reuse-values   # recreates both and re-imports
 ```
 
 To add or change regions, edit `geo.regions` and refresh the same way. Several
-regions are merged into one Valhalla tile set and one Overpass database, so size
+regions are merged with osmium into one PBF (Valhalla, via a `download` init
+container) or one Overpass database, so size
 the volumes and memory requests for the combined data.

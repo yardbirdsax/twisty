@@ -1,4 +1,7 @@
 {{- if .Values.geo.enabled }}
+{{- if .Values.geo.region }}
+{{- fail "geo.region was replaced by geo.regions (a list)" }}
+{{- end }}
 {{- $urls := list }}
 {{- range .Values.geo.regions }}
 {{- $urls = append $urls (printf "https://download.geofabrik.de/%s-latest.osm.pbf" .) }}
@@ -36,6 +39,27 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       initContainers:
+        # Downloads the extracts into one PBF, merging several with osmium
+        # (the Valhalla image has no osmium, so this uses the Overpass image).
+        - name: download
+          image: {{ .Values.geo.overpass.image | quote }}
+          command:
+            - bash
+            - -ec
+            - |
+              [ -f /data/.imported ] && exit 0
+              {{- if eq (len $urls) 1 }}
+              curl -fsSL -o /data/region.osm.pbf {{ first $urls | quote }}
+              {{- else }}
+              {{- range $i, $url := $urls }}
+              curl -fsSL -o /data/part{{ $i }}.osm.pbf {{ $url | quote }}
+              {{- end }}
+              osmium merge -o /data/region.osm.pbf /data/part*.osm.pbf
+              rm /data/part*.osm.pbf
+              {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
         # Builds tiles from the extract on the first start only; the marker
         # file makes every later start (upgrade, rollback, reschedule) a no-op.
         - name: import
@@ -46,16 +70,13 @@ spec:
             - |
               [ -f /data/.imported ] && exit 0
               rm -rf /data/tiles
-              {{- range $i, $url := $urls }}
-              curl -fsSL -o /data/region{{ $i }}.osm.pbf {{ $url | quote }}
-              {{- end }}
               valhalla_build_config --mjolnir-tile-dir /data/tiles \
                 --mjolnir-timezone /data/timezones.sqlite \
                 --mjolnir-admin /data/admins.sqlite > /data/valhalla.json
               valhalla_build_timezones /data/valhalla.json > /data/timezones.sqlite
-              valhalla_build_admins --config /data/valhalla.json /data/region*.osm.pbf
-              valhalla_build_tiles -c /data/valhalla.json /data/region*.osm.pbf
-              rm /data/region*.osm.pbf
+              valhalla_build_admins --config /data/valhalla.json /data/region.osm.pbf
+              valhalla_build_tiles -c /data/valhalla.json /data/region.osm.pbf
+              rm /data/region.osm.pbf
               touch /data/.imported
           {{- with .Values.geo.valhalla.resources }}
           resources:
@@ -140,6 +161,9 @@ spec:
             - name: OVERPASS_PLANET_URL
               value: {{ first $urls | quote }}
             - name: OVERPASS_PLANET_PREPROCESS
+              {{- if eq (len $urls) 1 }}
+              value: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
+              {{- else }}
               value: >-
                 mv /db/planet.osm.bz2 /db/region0.osm.pbf
                 {{- range $i, $url := rest $urls }}
@@ -147,6 +171,7 @@ spec:
                 {{- end }}
                 && osmium merge -o /db/planet.osm.bz2 /db/region*.osm.pbf
                 && rm /db/region*.osm.pbf
+              {{- end }}
             - name: OVERPASS_USE_AREAS
               value: "false"
             - name: OVERPASS_META
