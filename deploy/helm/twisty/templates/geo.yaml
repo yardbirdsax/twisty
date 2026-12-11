@@ -7,6 +7,33 @@
 {{- $urls = append $urls (printf "https://download.geofabrik.de/%s-latest.osm.pbf" .) }}
 {{- end }}
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-geo-regions
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+data:
+  # Identifies the region set. The region-swap Job rebuilds Overpass when this
+  # differs from the hash recorded on the volume.
+  regions-sha: {{ sortAlpha .Values.geo.regions | join "," | sha256sum | trunc 10 | quote }}
+  region-urls: {{ join " " $urls | quote }}
+  flush-size: {{ .Values.geo.regionSwap.flushSize | quote }}
+  # The first Overpass start downloads the first region as the planet file; the
+  # preprocess step downloads the others and merges them all.
+  overpass-planet-url: {{ first $urls | quote }}
+  {{- if eq (len $urls) 1 }}
+  overpass-preprocess: "mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf"
+  {{- else }}
+  overpass-preprocess: >-
+    mv /db/planet.osm.bz2 /db/region0.osm.pbf
+    {{- range $i, $url := rest $urls }}
+    && curl -fsSL -o /db/region{{ add $i 1 }}.osm.pbf {{ $url | quote }}
+    {{- end }}
+    && osmium merge -o /db/planet.osm.bz2 /db/region*.osm.pbf
+    && rm /db/region*.osm.pbf
+  {{- end }}
+---
+apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Release.Name }}-valhalla
@@ -156,22 +183,23 @@ spec:
           env:
             - name: OVERPASS_MODE
               value: init
-            # The image downloads the first region as the planet file; the
-            # preprocess step downloads the others and merges them all.
+            # Read from the ConfigMap, not embedded, so a region change does not
+            # restart this pod; they only apply to the first start.
             - name: OVERPASS_PLANET_URL
-              value: {{ first $urls | quote }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: overpass-planet-url
             - name: OVERPASS_PLANET_PREPROCESS
-              {{- if eq (len $urls) 1 }}
-              value: mv /db/planet.osm.bz2 /db/planet.osm.pbf && osmium cat -o /db/planet.osm.bz2 /db/planet.osm.pbf && rm /db/planet.osm.pbf
-              {{- else }}
-              value: >-
-                mv /db/planet.osm.bz2 /db/region0.osm.pbf
-                {{- range $i, $url := rest $urls }}
-                && curl -fsSL -o /db/region{{ add $i 1 }}.osm.pbf {{ $url | quote }}
-                {{- end }}
-                && osmium merge -o /db/planet.osm.bz2 /db/region*.osm.pbf
-                && rm /db/region*.osm.pbf
-              {{- end }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: overpass-preprocess
+            - name: OVERPASS_FLUSH_SIZE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: flush-size
             - name: OVERPASS_USE_AREAS
               value: "false"
             - name: OVERPASS_META

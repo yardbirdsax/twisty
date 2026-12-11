@@ -37,7 +37,33 @@ kubectl delete pvc data-<release>-valhalla-0 data-<release>-overpass-0
 helm upgrade <release> <chart> --reuse-values   # recreates both and re-imports
 ```
 
-To add or change regions, edit `geo.regions` and refresh the same way. Several
-regions are merged with osmium into one PBF (Valhalla, via a `download` init
-container) or one Overpass database, so size
-the volumes and memory requests for the combined data.
+### Changing regions (Overpass)
+
+Edit `geo.regions`. The chart keeps the region set in a ConfigMap
+(`<release>-geo-regions`) and, with `geo.regionSwap.enabled` (default true),
+creates a Job named `<release>-region-swap-<hash>` for the new set. The Job:
+
+1. builds the new Overpass database in `/db/db-new` on the serving pod's own
+   volume (same node), with `geo.regionSwap.flushSize` (default 2, a 2Gi memory
+   limit) while the old data keeps serving; allow hours for large regions;
+2. refuses to continue unless the new data has highway ways inside the extract's
+   header bounding box;
+3. moves `/db/db` to `/db/db-old`, moves `/db/db-new` into place, records the
+   region hash in `/db/regions.sha` and kills the Overpass dispatcher, which
+   supervisord restarts on the new data (a few seconds of 502s);
+4. restarts the Twisty Deployment so its in-memory tile cache is empty.
+
+A volume with data but no `/db/regions.sha` is adopted as current on the first
+run, and a re-run for the same set does nothing. Changing regions does not
+restart the Overpass pod (it reads the ConfigMap). If the Job fails, the old
+data is still serving but Git names the new regions: fix the cause and delete
+the Job. The disk must hold both databases (the old one is kept as
+`/db/db-old` until the next swap).
+
+Rollback: `kubectl exec <release>-overpass-0 -- bash -c 'mv /db/db /db/db-new && mv /db/db-old /db/db'`,
+kill the dispatcher the same way as the Job, set `/db/regions.sha` back, and
+restart Twisty.
+
+Valhalla is not covered yet: its init containers embed the regions, and its
+tiles are rebuilt only by deleting its StatefulSet and PVC as above, so after a
+region change Valhalla keeps the old regions until you do that.

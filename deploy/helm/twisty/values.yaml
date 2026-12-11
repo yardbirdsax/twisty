@@ -48,6 +48,21 @@ geo:
     resources:
       requests:
         memory: 7Gi
+  # Changing regions rebuilds Overpass on its own volume and swaps the data in
+  # place (see deploy/helm/README.md). Valhalla is not covered yet.
+  regionSwap:
+    enabled: true
+    # Import buffer for the build; lower means less memory, a longer import.
+    flushSize: 2
+    kubectlImage: registry.k8s.io/kubectl:v1.33.1
+    # The build runs beside the serving pod; flushSize 2 imported Pennsylvania
+    # in a 2Gi limit (1.2Gi anonymous memory peak).
+    resources:
+      requests:
+        memory: 128Mi
+        cpu: 100m
+      limits:
+        memory: 2Gi
   overpass:
     image: wiktorn/overpass-api:v0.7.62.11
     size: 60Gi

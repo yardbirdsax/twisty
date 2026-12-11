@@ -1,0 +1,177 @@
+{{- if and .Values.geo.enabled .Values.geo.regionSwap.enabled }}
+{{- $sha := sortAlpha .Values.geo.regions | join "," | sha256sum | trunc 10 }}
+{{- $sts := printf "%s-overpass" .Release.Name }}
+# Rebuilds Overpass for the current geo.regions on the StatefulSet's own
+# volume, then swaps the data in place while the old database keeps serving.
+# The Job is named after the region set, so it runs once per change.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-region-swap
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-region-swap
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  # kubectl rollout restart patches the Deployment.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: [{{ .Release.Name | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-region-swap
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-region-swap
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-region-swap
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-region-swap-{{ $sha }}
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Release.Name }}-region-swap
+      # The volume is ReadWriteOnce on a local-path node, so run beside the
+      # serving pod.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  statefulset.kubernetes.io/pod-name: {{ $sts }}-0
+      initContainers:
+        # Builds /db/db-new next to the live /db/db. Skips when the volume
+        # already holds this region set, or has no data yet (the first start
+        # imports it). A volume with data but no marker is adopted as current.
+        - name: build
+          image: {{ .Values.geo.overpass.image | quote }}
+          env:
+            - name: REGIONS_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: regions-sha
+            - name: REGION_URLS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: region-urls
+            - name: FLUSH_SIZE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: flush-size
+          command: ["bash", "-ec"]
+          args:
+            - |
+              rm -rf /db/db-new
+              if [ ! -f /db/init_done ]; then
+                echo "no data yet; the first start imports ${REGIONS_SHA}"
+                exit 0
+              fi
+              if [ ! -f /db/regions.sha ]; then
+                echo "adopting existing data as ${REGIONS_SHA}"
+                echo "${REGIONS_SHA}" > /db/regions.sha
+                exit 0
+              fi
+              if [ "$(cat /db/regions.sha)" = "${REGIONS_SHA}" ]; then
+                echo "already ${REGIONS_SHA}"
+                exit 0
+              fi
+              rm -f /db/staging.osm.bz2 /db/part*.osm.pbf /db/merged.osm.pbf
+              i=0
+              for url in ${REGION_URLS}; do
+                curl -fsSL -o /db/part$i.osm.pbf "$url"
+                i=$((i+1))
+              done
+              if [ "$i" -gt 1 ]; then
+                osmium merge -o /db/merged.osm.pbf /db/part*.osm.pbf
+              else
+                mv /db/part0.osm.pbf /db/merged.osm.pbf
+              fi
+              rm -f /db/part*.osm.pbf
+              # The extract's header box is (left,bottom,right,top); Overpass wants (south,west,north,east).
+              BOX=$(osmium fileinfo -g header.boxes /db/merged.osm.pbf | tr -d '()' | awk -F, 'NR==1{print $2","$1","$4","$3}')
+              [ -n "${BOX}" ] || { echo "no header bounding box in the extract"; exit 1; }
+              osmium cat -o /db/staging.osm.bz2 /db/merged.osm.pbf
+              rm /db/merged.osm.pbf
+              VERSION=$(osmium fileinfo -e -g data.timestamp.last /db/staging.osm.bz2)
+              /app/bin/init_osm3s.sh /db/staging.osm.bz2 /db/db-new /app "" \
+                "--version=${VERSION} --compression-method=no --map-compression-method=no --flush-size=${FLUSH_SIZE}"
+              cp -r /app/etc/rules /db/db-new/
+              chown -R overpass:overpass /db/db-new
+              rm /db/staging.osm.bz2
+              # Refuse to swap in a database with no roads in the extract's area.
+              WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${BOX});out count;" \
+                | /app/bin/osm3s_query --db-dir=/db/db-new/ | tr -d '\n ' | sed -n 's/.*"ways":"\([0-9]*\)".*/\1/p')
+              echo "validation: ${WAYS:-0} highway ways in ${BOX}"
+              [ "${WAYS:-0}" -gt 0 ]
+          {{- with .Values.geo.regionSwap.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /db
+        # Swaps the directories and kills the dispatcher; supervisord restarts
+        # it on the new data (a few seconds of 502s). Does nothing when the
+        # build skipped.
+        - name: swap
+          image: {{ .Values.geo.regionSwap.kubectlImage | quote }}
+          args:
+            - exec
+            - {{ $sts }}-0
+            - --
+            - bash
+            - -ec
+            - |
+              [ -d /db/db-new ] || { echo "nothing to swap"; exit 0; }
+              rm -rf /db/db-old
+              mv /db/db /db/db-old
+              mv /db/db-new /db/db
+              echo {{ $sha }} > /db/regions.sha
+              # The image has no supervisorctl socket, kill or pkill binaries,
+              # and `dispatcher --terminate` fails after the rename.
+              for d in /proc/[0-9]*; do
+                case "$(tr '\0' ' ' < $d/cmdline 2>/dev/null)" in
+                  /app/bin/dispatcher\ --osm-base*) kill "${d#/proc/}" ;;
+                esac
+              done
+      containers:
+        # Twisty's tile cache is in memory; start a fresh pod (the Deployment
+        # rolls out with a surge) so it is not filled from the old data.
+        - name: restart-twisty
+          image: {{ .Values.geo.regionSwap.kubectlImage | quote }}
+          args: ["rollout", "restart", "deploy/{{ .Release.Name }}"]
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data-{{ $sts }}-0
+{{- end }}
