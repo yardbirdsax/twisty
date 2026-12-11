@@ -42,25 +42,6 @@ func ParseMaxspeed(raw string) (mph float64, ok bool) {
 	return v, true
 }
 
-func SpeedPassingFraction(speeds []WaySpeedInfo, totalLengthM, minSpeedMPH float64) float64 {
-	if totalLengthM <= 0 {
-		return 0
-	}
-	var passingLength, taggedLength float64
-	for _, s := range speeds {
-		if s.HasSpeed {
-			taggedLength += s.LengthM
-			if s.SpeedMPH >= minSpeedMPH {
-				passingLength += s.LengthM
-			}
-		}
-	}
-	if taggedLength <= 0 {
-		return 1.0
-	}
-	return passingLength / taggedLength
-}
-
 // WeightedAverageSpeedMPH returns the length-weighted average speed (mph) across
 // tagged ways. Uses averaging semantics; the KML/score path uses SpeedPassingFraction
 // (fraction-of-tagged-length) instead — the two filter differently on mixed-speed roads.

@@ -199,45 +199,6 @@ func TestScoreCache_CacheMiss_NoFile(t *testing.T) {
 	}
 }
 
-func TestScoreCache_ClearAll(t *testing.T) {
-	c := newTestScoreCache(t)
-	rawData := []byte(`{"raw":"tile data"}`)
-	ways := sampleScoredWays()
-
-	tiles := []Tile{
-		{South: 45.0, West: -123.0, North: 45.05, East: -122.95},
-		{South: 45.05, West: -123.0, North: 45.10, East: -122.95},
-	}
-
-	for _, tile := range tiles {
-		if err := c.Write(tile, rawData, ways); err != nil {
-			t.Fatalf("Write: %v", err)
-		}
-	}
-
-	// Verify both exist.
-	for _, tile := range tiles {
-		if !c.Has(tile) {
-			t.Errorf("expected cache to have tile %v before ClearAll", tile)
-		}
-	}
-
-	if err := c.ClearAll(); err != nil {
-		t.Fatalf("ClearAll: %v", err)
-	}
-
-	// Verify both are gone.
-	for _, tile := range tiles {
-		if c.Has(tile) {
-			t.Errorf("expected cache to NOT have tile %v after ClearAll", tile)
-		}
-		got, ok := c.Read(tile, rawData)
-		if ok || got != nil {
-			t.Errorf("Read after ClearAll should return nil,false for tile %v", tile)
-		}
-	}
-}
-
 func TestScoreCache_AtomicWrite(t *testing.T) {
 	c := newTestScoreCache(t)
 	tile := sampleTile()

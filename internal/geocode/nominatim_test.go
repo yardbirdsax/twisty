@@ -70,15 +70,6 @@ func TestClassify_BadInput(t *testing.T) {
 	}
 }
 
-func TestNeedsGeocode(t *testing.T) {
-	if NeedsGeocode("37.7749,-122.4194") {
-		t.Error("NeedsGeocode: coord input should return false")
-	}
-	if !NeedsGeocode("San Francisco, CA") {
-		t.Error("NeedsGeocode: address input should return true")
-	}
-}
-
 // makeServer returns a test HTTP server that serves Nominatim-shaped JSON.
 func makeServer(t *testing.T, results []nominatimResult) *httptest.Server {
 	t.Helper()

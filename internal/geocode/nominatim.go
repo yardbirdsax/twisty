@@ -65,15 +65,6 @@ func parseLatLon(r nominatimResult) (float64, float64, error) {
 	return lat, lon, nil
 }
 
-// NeedsGeocode is a convenience wrapper that returns true if the input requires a geocoding request, without exposing Classify's full return values.
-func NeedsGeocode(input string) bool {
-	isCoord, _, _, err := Classify(input)
-	if err != nil {
-		return false
-	}
-	return !isCoord
-}
-
 func printf(format string, args ...any) {
 	if !Quiet {
 		fmt.Fprintf(os.Stdout, format, args...)

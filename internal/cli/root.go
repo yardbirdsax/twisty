@@ -14,14 +14,10 @@ func NewRootCmd(googleAPIKey string) *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmd.AddCommand(
-		newRouteCmd(),
-		newFetchCmd(),
-		newScoreCmd(),
 		newRandomCmd(),
 		newOverpassCmd(),
 		newValhallaCmd(),
 		newUpdateCmd(),
-		newGpxCmd(googleAPIKey),
 		newDiagCmd(),
 		newBuildCmd(),
 		newReplayCmd(),

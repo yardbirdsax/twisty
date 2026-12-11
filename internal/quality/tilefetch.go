@@ -135,40 +135,6 @@ func (c *TileCache) Write(t Tile, data []byte) error {
 	return nil
 }
 
-// ClearAll removes and recreates the cache directory.
-func (c *TileCache) ClearAll() error {
-	if err := os.RemoveAll(c.Dir); err != nil {
-		return err
-	}
-	return os.MkdirAll(c.Dir, 0o755)
-}
-
-// PurgeOlderThan removes cache files whose mtime is older than the given age.
-// It returns the number of files removed.
-func (c *TileCache) PurgeOlderThan(age time.Duration) (int, error) {
-	entries, err := os.ReadDir(c.Dir)
-	if err != nil {
-		return 0, err
-	}
-	count := 0
-	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return count, err
-		}
-		if time.Since(info.ModTime()) > age {
-			if err := os.Remove(filepath.Join(c.Dir, entry.Name())); err != nil {
-				return count, err
-			}
-			count++
-		}
-	}
-	return count, nil
-}
-
 // TileCacheKey formats a tile's (South, West) corner into a deterministic string
 // suitable for use as a file name. precision controls decimal places (default 3).
 func TileCacheKey(t Tile, precision int) string {
@@ -226,10 +192,10 @@ func fetchTileRaw(ctx context.Context, endpoint string, t Tile) ([]byte, error) 
 
 // TileFetchConfig holds configuration for the FetchTiledWays orchestrator.
 type TileFetchConfig struct {
-	Endpoint       string           // Overpass API base URL (default: OverpassBaseURL)
-	TileSize       float64          // tile edge length in degrees (default: 0.05)
+	Endpoint       string  // Overpass API base URL (default: OverpassBaseURL)
+	TileSize       float64 // tile edge length in degrees (default: 0.05)
 	Cache          *TileCache
-	NoCache        bool             // skip cache reads, still write
+	NoCache        bool // skip cache reads, still write
 	Logger         *slog.Logger
 	RateLimitDelay time.Duration    // delay between consecutive HTTP fetches (default: 1s)
 	RetryDelay     time.Duration    // initial backoff delay for retries (default: 2s)
