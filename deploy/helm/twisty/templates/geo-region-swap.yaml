@@ -24,6 +24,11 @@ rules:
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]
+  # The Valhalla swap restarts its pod to load the new tiles.
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: [{{ printf "%s-valhalla-0" .Release.Name | quote }}]
+    verbs: ["delete"]
   # kubectl rollout restart patches the Deployment.
   - apiGroups: ["apps"]
     resources: ["deployments"]
@@ -174,4 +179,122 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: data-{{ $sts }}-0
+---
+# The same for Valhalla: tiles are built into /data/tiles-new on its volume,
+# then swapped in and the Valhalla pod is restarted (tens of seconds without
+# routing) because the service caches tiles it has read.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-valhalla-region-swap-{{ $sha }}
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Release.Name }}-region-swap
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  statefulset.kubernetes.io/pod-name: {{ .Release.Name }}-valhalla-0
+      initContainers:
+        # Same skip rules as the Overpass Job; /data/.swap-skip tells the later
+        # containers there is nothing to do.
+        - name: download
+          image: {{ .Values.geo.overpass.image | quote }}
+          env:
+            - name: REGIONS_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: regions-sha
+            - name: REGION_URLS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: region-urls
+          command: ["bash", "-ec"]
+          args:
+            - |
+              rm -f /data/.swap-skip
+              if [ ! -f /data/.imported ]; then
+                echo "no data yet; the first start imports ${REGIONS_SHA}"
+                touch /data/.swap-skip; exit 0
+              fi
+              if [ ! -f /data/regions.sha ]; then
+                echo "adopting existing data as ${REGIONS_SHA}"
+                echo "${REGIONS_SHA}" > /data/regions.sha
+                touch /data/.swap-skip; exit 0
+              fi
+              if [ "$(cat /data/regions.sha)" = "${REGIONS_SHA}" ]; then
+                echo "already ${REGIONS_SHA}"
+                touch /data/.swap-skip; exit 0
+              fi
+              rm -f /data/staging.osm.pbf /data/part*.osm.pbf
+              i=0
+              for url in ${REGION_URLS}; do
+                curl -fsSL -o /data/part$i.osm.pbf "$url"
+                i=$((i+1))
+              done
+              if [ "$i" -gt 1 ]; then
+                osmium merge -o /data/staging.osm.pbf /data/part*.osm.pbf
+                rm /data/part*.osm.pbf
+              else
+                mv /data/part0.osm.pbf /data/staging.osm.pbf
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+        - name: build
+          image: {{ .Values.geo.valhalla.image | quote }}
+          command: ["bash", "-ec"]
+          args:
+            - |
+              [ -f /data/.swap-skip ] && { echo "nothing to build"; exit 0; }
+              rm -rf /data/tiles-new /data/admins-new.sqlite
+              valhalla_build_config --mjolnir-tile-dir /data/tiles-new \
+                --mjolnir-timezone /data/timezones.sqlite \
+                --mjolnir-admin /data/admins-new.sqlite > /data/valhalla-new.json
+              valhalla_build_admins --config /data/valhalla-new.json /data/staging.osm.pbf
+              valhalla_build_tiles -c /data/valhalla-new.json /data/staging.osm.pbf
+              rm /data/staging.osm.pbf /data/valhalla-new.json
+              # Refuse to swap in an empty tile set.
+              TILES=$(find /data/tiles-new -name '*.gph' | wc -l)
+              echo "validation: ${TILES} tiles"
+              [ "${TILES}" -gt 0 ]
+          {{- with .Values.geo.regionSwap.valhallaResources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: swap
+          image: {{ .Values.geo.regionSwap.shellKubectlImage | quote }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              [ -f /data/.swap-skip ] && { echo "nothing to swap"; exit 0; }
+              rm -rf /data/tiles-old /data/admins-old.sqlite
+              mv /data/tiles /data/tiles-old
+              mv /data/tiles-new /data/tiles
+              mv /data/admins.sqlite /data/admins-old.sqlite
+              mv /data/admins-new.sqlite /data/admins.sqlite
+              echo {{ $sha }} > /data/regions.sha
+              kubectl delete pod {{ .Release.Name }}-valhalla-0 --wait=false
+              kubectl rollout restart deploy/{{ .Release.Name }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data-{{ .Release.Name }}-valhalla-0
 {{- end }}

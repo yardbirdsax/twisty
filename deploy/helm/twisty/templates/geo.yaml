@@ -70,20 +70,30 @@ spec:
         # (the Valhalla image has no osmium, so this uses the Overpass image).
         - name: download
           image: {{ .Values.geo.overpass.image | quote }}
+          # Read from the ConfigMap, not embedded, so a region change does not
+          # restart this pod; it only applies to the first start.
+          env:
+            - name: REGION_URLS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: region-urls
           command:
             - bash
             - -ec
             - |
               [ -f /data/.imported ] && exit 0
-              {{- if eq (len $urls) 1 }}
-              curl -fsSL -o /data/region.osm.pbf {{ first $urls | quote }}
-              {{- else }}
-              {{- range $i, $url := $urls }}
-              curl -fsSL -o /data/part{{ $i }}.osm.pbf {{ $url | quote }}
-              {{- end }}
-              osmium merge -o /data/region.osm.pbf /data/part*.osm.pbf
-              rm /data/part*.osm.pbf
-              {{- end }}
+              i=0
+              for url in ${REGION_URLS}; do
+                curl -fsSL -o /data/part$i.osm.pbf "$url"
+                i=$((i+1))
+              done
+              if [ "$i" -gt 1 ]; then
+                osmium merge -o /data/region.osm.pbf /data/part*.osm.pbf
+                rm /data/part*.osm.pbf
+              else
+                mv /data/part0.osm.pbf /data/region.osm.pbf
+              fi
           volumeMounts:
             - name: data
               mountPath: /data
