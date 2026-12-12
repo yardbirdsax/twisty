@@ -41,11 +41,12 @@ helm upgrade <release> <chart> --reuse-values   # recreates both and re-imports
 
 Edit `geo.regions`. The chart keeps the region set in a ConfigMap
 (`<release>-geo-regions`) and, with `geo.regionSwap.enabled` (default true),
-creates two Jobs for the new set, `<release>-region-swap-<hash>` (Overpass) and
-`<release>-valhalla-region-swap-<hash>`. Both build the new data on the serving
+creates two Jobs for the new set, `<release>-region-swap-<hash>-<chart version>` (Overpass) and
+`<release>-valhalla-region-swap-<hash>-<chart version>`. The chart version in
+the name recreates a Job when a chart release fixes it (Job specs are immutable). Both build the new data on the serving
 pod's own volume (same node) while the old data keeps serving, refuse to swap
-in an empty result, and end by restarting the Twisty Deployment so its
-in-memory tile cache is empty. Neither StatefulSet restarts when regions change
+in an empty result, and restart the Twisty Deployment after a real swap
+so its in-memory tile cache is empty (a skipped run restarts nothing). Neither StatefulSet restarts when regions change
 (they read the ConfigMap), and a re-run for the same set does nothing. A volume
 with data but no `regions.sha` marker (every volume from before this feature)
 makes the Job fail unless `geo.regionSwap.currentRegions` names the regions it
@@ -55,8 +56,8 @@ was built for: set it to the old regions in the same change that edits
 Overpass: builds `/db/db-new` with `geo.regionSwap.flushSize` (default 2, a 2Gi
 memory limit; allow hours for large regions) and requires highway ways inside
 the extract's header bounding box. The swap moves `/db/db` to `/db/db-old`,
-moves the new data into place, records `/db/regions.sha` and kills the
-dispatcher, which supervisord restarts on the new data. This is not zero
+waits for the Overpass pod to be Ready, moves the new data into place, records
+`/db/regions.sha` and kills the dispatcher, which supervisord restarts on the new data. This is not zero
 downtime: expect a few seconds of 502s from Overpass.
 
 Valhalla: builds `/data/tiles-new` and `/data/admins-new.sqlite` (the build

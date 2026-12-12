@@ -1,9 +1,11 @@
 {{- if and .Values.geo.enabled .Values.geo.regionSwap.enabled }}
 {{- $sha := sortAlpha .Values.geo.regions | join "," | sha256sum | trunc 10 }}
 {{- $sts := printf "%s-overpass" .Release.Name }}
+{{- $ver := .Chart.Version | replace "." "-" | replace "+" "-" }}
 # Rebuilds Overpass for the current geo.regions on the StatefulSet's own
 # volume, then swaps the data in place while the old database keeps serving.
-# The Job is named after the region set, so it runs once per change.
+# The Job is named after the region set and the chart version, so it runs once
+# per change and a fixed Job is recreated (Job specs cannot be patched).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -20,7 +22,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]
@@ -52,7 +54,7 @@ subjects:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ .Release.Name }}-region-swap-{{ $sha }}
+  name: {{ .Release.Name }}-region-swap-{{ $sha }}-{{ $ver }}
   labels:
     {{- include "twisty.labels" . | nindent 4 }}
 spec:
@@ -153,36 +155,35 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /db
+      containers:
         # Swaps the directories and kills the dispatcher; supervisord restarts
-        # it on the new data (a few seconds of 502s). Does nothing when the
-        # build skipped.
+        # it on the new data (a few seconds of 502s). Then restarts Twisty
+        # (the Deployment rolls out with a surge) so its in-memory tile cache
+        # is not filled from the old data. Does nothing when the build skipped.
         - name: swap
-          image: {{ .Values.geo.regionSwap.kubectlImage | quote }}
+          image: {{ .Values.geo.regionSwap.shellKubectlImage | quote }}
+          command: ["sh", "-ec"]
           args:
-            - exec
-            - {{ $sts }}-0
-            - --
-            - bash
-            - -ec
             - |
               [ -d /db/db-new ] || { echo "nothing to swap"; exit 0; }
+              # The serving pod may be restarting from the same sync.
+              kubectl wait --for=condition=Ready pod/{{ $sts }}-0 --timeout=10m
               rm -rf /db/db-old
               mv /db/db /db/db-old
               mv /db/db-new /db/db
               echo {{ $sha }} > /db/regions.sha
               # The image has no supervisorctl socket, kill or pkill binaries,
               # and `dispatcher --terminate` fails after the rename.
-              for d in /proc/[0-9]*; do
-                case "$(tr '\0' ' ' < $d/cmdline 2>/dev/null)" in
-                  /app/bin/dispatcher\ --osm-base*) kill "${d#/proc/}" ;;
-                esac
-              done
-      containers:
-        # Twisty's tile cache is in memory; start a fresh pod (the Deployment
-        # rolls out with a surge) so it is not filled from the old data.
-        - name: restart-twisty
-          image: {{ .Values.geo.regionSwap.kubectlImage | quote }}
-          args: ["rollout", "restart", "deploy/{{ .Release.Name }}"]
+              kubectl exec {{ $sts }}-0 -- bash -ec '
+                for d in /proc/[0-9]*; do
+                  case "$(tr "\0" " " < $d/cmdline 2>/dev/null)" in
+                    /app/bin/dispatcher\ --osm-base*) kill "${d#/proc/}" ;;
+                  esac
+                done'
+              kubectl rollout restart deploy/{{ .Release.Name }}
+          volumeMounts:
+            - name: data
+              mountPath: /db
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -194,7 +195,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ .Release.Name }}-valhalla-region-swap-{{ $sha }}
+  name: {{ .Release.Name }}-valhalla-region-swap-{{ $sha }}-{{ $ver }}
   labels:
     {{- include "twisty.labels" . | nindent 4 }}
 spec:
