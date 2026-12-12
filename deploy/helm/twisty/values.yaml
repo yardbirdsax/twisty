@@ -59,8 +59,7 @@ geo:
     # before this feature): set it to the OLD regions in the same change that
     # edits geo.regions. Without it the Jobs fail rather than guess.
     currentRegions: []
-    kubectlImage: registry.k8s.io/kubectl:v1.33.1
-    # The Valhalla swap needs a shell and kubectl in one image.
+    # The swaps need a shell and kubectl in one image.
     shellKubectlImage: alpine/k8s:1.33.13
     # The build runs beside the serving pod; flushSize 2 imported Pennsylvania
     # in a 2Gi limit (1.2Gi anonymous memory peak).
