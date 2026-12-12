@@ -1264,6 +1264,15 @@ function updateStats() {
 // rather than re-arming the timer or updating the UI for a cleared route.
 var scoreGeneration = 0;
 
+// finalScore is the last fully computed route score; the next final score is
+// compared against it to show the increase from the latest waypoint.
+var finalScore = 0;
+
+function showScoreDelta(delta) {
+  var el = document.getElementById('score-delta');
+  el.textContent = delta > 0 ? '+' + Math.round(delta).toLocaleString() : '';
+}
+
 function requestScore() {
   if (scorePollTimer) { clearTimeout(scorePollTimer); scorePollTimer = null; }
 
@@ -1282,6 +1291,8 @@ function requestScore() {
   if (allPoints.length < 2) {
     document.getElementById('score-val').textContent = '—';
     document.getElementById('score-val').style.color = '';
+    finalScore = 0;
+    showScoreDelta(0);
     statusManager.clear('scoring');
     return;
   }
@@ -1306,6 +1317,8 @@ function requestScore() {
     } else if (data.failed_tiles > 0) {
       statusManager.set('scoring', '⚠ ' + data.failed_tiles + ' tile(s) failed', false);
     } else {
+      if (finalScore > 0) showScoreDelta(score - finalScore);
+      finalScore = score;
       statusManager.set('scoring', '✅ Score complete', true);
     }
   })

@@ -21,6 +21,7 @@
   #stats .row .key { color: #555; }
   #stats .row .val { font-weight: bold; }
   #stats .score-val { color: #2563eb; }
+  #stats .score-delta { color: #16a34a; }
   #stats .fetch-status { border-top: 1px solid #eee; padding-top: 8px; margin-top: 4px; font-size: 11px; color: #f59e0b; }
   #stats .fetch-status.done { color: #16a34a; }
 
@@ -99,6 +100,7 @@
 <div id="stats">
   <div class="label">Route Stats</div>
   <div class="row"><span class="key">Twistiness</span><span class="val score-val" id="score-val">—</span></div>
+  <div class="row"><span class="key"></span><span class="val score-delta" id="score-delta"></span></div>
   <div class="row"><span class="key">Distance</span><span class="val" id="dist-val">—</span></div>
   <div class="row"><span class="key">Time</span><span class="val" id="time-val">—</span></div>
   <div class="row" style="margin-top:8px;">
