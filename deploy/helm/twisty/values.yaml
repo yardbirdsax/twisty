@@ -48,6 +48,40 @@ geo:
     resources:
       requests:
         memory: 7Gi
+  # Changing regions rebuilds Overpass and Valhalla on their own volumes and
+  # swaps the data in place (see deploy/helm/README.md).
+  regionSwap:
+    enabled: true
+    # Import buffer for the build; lower means less memory, a longer import.
+    flushSize: 2
+    # The regions the existing volumes were built for. Required the first time
+    # the Jobs meet volumes without a regions.sha marker (every volume from
+    # before this feature): set it to the OLD regions in the same change that
+    # edits geo.regions. Without it the Jobs fail rather than guess.
+    currentRegions: []
+    kubectlImage: registry.k8s.io/kubectl:v1.33.1
+    # The Valhalla swap needs a shell and kubectl in one image.
+    shellKubectlImage: alpine/k8s:1.33.13
+    # The build runs beside the serving pod; flushSize 2 imported Pennsylvania
+    # in a 2Gi limit (1.2Gi anonymous memory peak).
+    resources:
+      requests:
+        memory: 128Mi
+        cpu: 100m
+      limits:
+        memory: 2Gi
+    # The Valhalla tile build peaked near 7Gi for Pennsylvania at full
+    # concurrency; serving needs about 0.2Gi. The request is low so the build
+    # schedules beside the serving pod, and the limit makes an oversized build
+    # fail by itself (the old tiles keep serving) instead of starving the node.
+    # It needs about 8Gi of real free memory on that node; larger regions need
+    # a higher limit.
+    valhallaResources:
+      requests:
+        memory: 1Gi
+        cpu: 100m
+      limits:
+        memory: 8Gi
   overpass:
     image: wiktorn/overpass-api:v0.7.62.11
     size: 60Gi

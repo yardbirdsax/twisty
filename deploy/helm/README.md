@@ -37,7 +37,43 @@ kubectl delete pvc data-<release>-valhalla-0 data-<release>-overpass-0
 helm upgrade <release> <chart> --reuse-values   # recreates both and re-imports
 ```
 
-To add or change regions, edit `geo.regions` and refresh the same way. Several
-regions are merged with osmium into one PBF (Valhalla, via a `download` init
-container) or one Overpass database, so size
-the volumes and memory requests for the combined data.
+### Changing regions
+
+Edit `geo.regions`. The chart keeps the region set in a ConfigMap
+(`<release>-geo-regions`) and, with `geo.regionSwap.enabled` (default true),
+creates two Jobs for the new set, `<release>-region-swap-<hash>` (Overpass) and
+`<release>-valhalla-region-swap-<hash>`. Both build the new data on the serving
+pod's own volume (same node) while the old data keeps serving, refuse to swap
+in an empty result, and end by restarting the Twisty Deployment so its
+in-memory tile cache is empty. Neither StatefulSet restarts when regions change
+(they read the ConfigMap), and a re-run for the same set does nothing. A volume
+with data but no `regions.sha` marker (every volume from before this feature)
+makes the Job fail unless `geo.regionSwap.currentRegions` names the regions it
+was built for: set it to the old regions in the same change that edits
+`geo.regions`. Nothing is adopted automatically.
+
+Overpass: builds `/db/db-new` with `geo.regionSwap.flushSize` (default 2, a 2Gi
+memory limit; allow hours for large regions) and requires highway ways inside
+the extract's header bounding box. The swap moves `/db/db` to `/db/db-old`,
+moves the new data into place, records `/db/regions.sha` and kills the
+dispatcher, which supervisord restarts on the new data. This is not zero
+downtime: expect a few seconds of 502s from Overpass.
+
+Valhalla: builds `/data/tiles-new` and `/data/admins-new.sqlite` (the build
+peaked near 7Gi for Pennsylvania; `geo.regionSwap.valhallaResources` requests 1Gi
+so it schedules beside the serving pod and limits it to 8Gi, so it needs about
+8Gi of real free memory on that node and fails by itself, leaving the old tiles
+serving, if it is larger) and requires
+at least one tile. The swap moves `tiles` and `admins.sqlite` to `*-old`, moves
+the new ones in, records `/data/regions.sha` and deletes the Valhalla pod,
+because the service caches tiles it has read. Routing is unavailable for the
+time the pod takes to restart.
+
+The disk must hold both copies (the previous one stays as `db-old` /
+`tiles-old` until the next swap). If a Job fails, the old data is still serving
+but Git names the new regions: fix the cause and delete the Job.
+
+Rollback (Overpass): `kubectl exec <release>-overpass-0 -- bash -c 'mv /db/db /db/db-new && mv /db/db-old /db/db'`,
+kill the dispatcher the same way as the Job, set `/db/regions.sha` back, and
+restart Twisty. Valhalla: move `tiles-old` and `admins-old.sqlite` back, set
+`/data/regions.sha` back, delete the Valhalla pod and restart Twisty.

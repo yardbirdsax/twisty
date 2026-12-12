@@ -1,0 +1,315 @@
+{{- if and .Values.geo.enabled .Values.geo.regionSwap.enabled }}
+{{- $sha := sortAlpha .Values.geo.regions | join "," | sha256sum | trunc 10 }}
+{{- $sts := printf "%s-overpass" .Release.Name }}
+# Rebuilds Overpass for the current geo.regions on the StatefulSet's own
+# volume, then swaps the data in place while the old database keeps serving.
+# The Job is named after the region set, so it runs once per change.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-region-swap
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-region-swap
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  # The Valhalla swap restarts its pod to load the new tiles.
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: [{{ printf "%s-valhalla-0" .Release.Name | quote }}]
+    verbs: ["delete"]
+  # kubectl rollout restart patches the Deployment.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: [{{ .Release.Name | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-region-swap
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-region-swap
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-region-swap
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-region-swap-{{ $sha }}
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Release.Name }}-region-swap
+      # The volume is ReadWriteOnce on a local-path node, so run beside the
+      # serving pod.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  statefulset.kubernetes.io/pod-name: {{ $sts }}-0
+      initContainers:
+        # Builds /db/db-new next to the live /db/db. Skips when the volume
+        # already holds this region set, or has no data yet (the first start
+        # imports it). A volume with data but no marker fails unless
+        # geo.regionSwap.currentRegions says what it was built for.
+        - name: build
+          image: {{ .Values.geo.overpass.image | quote }}
+          env:
+            - name: REGIONS_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: regions-sha
+            - name: CURRENT_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: current-sha
+            - name: REGION_URLS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: region-urls
+            - name: FLUSH_SIZE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: flush-size
+          command: ["bash", "-ec"]
+          args:
+            - |
+              rm -rf /db/db-new
+              if [ ! -f /db/init_done ]; then
+                echo "no data yet; the first start imports ${REGIONS_SHA}"
+                exit 0
+              fi
+              if [ ! -f /db/regions.sha ]; then
+                if [ -z "${CURRENT_SHA}" ]; then
+                  echo "no /db/regions.sha: set geo.regionSwap.currentRegions to the regions this volume was built for"
+                  exit 1
+                fi
+                echo "${CURRENT_SHA}" > /db/regions.sha
+              fi
+              if [ "$(cat /db/regions.sha)" = "${REGIONS_SHA}" ]; then
+                echo "already ${REGIONS_SHA}"
+                exit 0
+              fi
+              rm -f /db/staging.osm.bz2 /db/part*.osm.pbf /db/merged.osm.pbf
+              i=0
+              for url in ${REGION_URLS}; do
+                curl -fsSL -o /db/part$i.osm.pbf "$url"
+                i=$((i+1))
+              done
+              if [ "$i" -gt 1 ]; then
+                osmium merge -o /db/merged.osm.pbf /db/part*.osm.pbf
+              else
+                mv /db/part0.osm.pbf /db/merged.osm.pbf
+              fi
+              rm -f /db/part*.osm.pbf
+              # The extract's header box is (left,bottom,right,top); Overpass wants (south,west,north,east).
+              BOX=$(osmium fileinfo -g header.boxes /db/merged.osm.pbf | tr -d '()' | awk -F, 'NR==1{print $2","$1","$4","$3}')
+              [ -n "${BOX}" ] || { echo "no header bounding box in the extract"; exit 1; }
+              osmium cat -o /db/staging.osm.bz2 /db/merged.osm.pbf
+              rm /db/merged.osm.pbf
+              VERSION=$(osmium fileinfo -e -g data.timestamp.last /db/staging.osm.bz2)
+              /app/bin/init_osm3s.sh /db/staging.osm.bz2 /db/db-new /app "" \
+                "--version=${VERSION} --compression-method=no --map-compression-method=no --flush-size=${FLUSH_SIZE}"
+              cp -r /app/etc/rules /db/db-new/
+              chown -R overpass:overpass /db/db-new
+              rm /db/staging.osm.bz2
+              # Refuse to swap in a database with no roads in the extract's area.
+              WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${BOX});out count;" \
+                | /app/bin/osm3s_query --db-dir=/db/db-new/ | tr -d '\n ' | sed -n 's/.*"ways":"\([0-9]*\)".*/\1/p')
+              echo "validation: ${WAYS:-0} highway ways in ${BOX}"
+              [ "${WAYS:-0}" -gt 0 ]
+          {{- with .Values.geo.regionSwap.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /db
+        # Swaps the directories and kills the dispatcher; supervisord restarts
+        # it on the new data (a few seconds of 502s). Does nothing when the
+        # build skipped.
+        - name: swap
+          image: {{ .Values.geo.regionSwap.kubectlImage | quote }}
+          args:
+            - exec
+            - {{ $sts }}-0
+            - --
+            - bash
+            - -ec
+            - |
+              [ -d /db/db-new ] || { echo "nothing to swap"; exit 0; }
+              rm -rf /db/db-old
+              mv /db/db /db/db-old
+              mv /db/db-new /db/db
+              echo {{ $sha }} > /db/regions.sha
+              # The image has no supervisorctl socket, kill or pkill binaries,
+              # and `dispatcher --terminate` fails after the rename.
+              for d in /proc/[0-9]*; do
+                case "$(tr '\0' ' ' < $d/cmdline 2>/dev/null)" in
+                  /app/bin/dispatcher\ --osm-base*) kill "${d#/proc/}" ;;
+                esac
+              done
+      containers:
+        # Twisty's tile cache is in memory; start a fresh pod (the Deployment
+        # rolls out with a surge) so it is not filled from the old data.
+        - name: restart-twisty
+          image: {{ .Values.geo.regionSwap.kubectlImage | quote }}
+          args: ["rollout", "restart", "deploy/{{ .Release.Name }}"]
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data-{{ $sts }}-0
+---
+# The same for Valhalla: tiles are built into /data/tiles-new on its volume,
+# then swapped in and the Valhalla pod is restarted (tens of seconds without
+# routing) because the service caches tiles it has read.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-valhalla-region-swap-{{ $sha }}
+  labels:
+    {{- include "twisty.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 604800
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ .Release.Name }}-region-swap
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  statefulset.kubernetes.io/pod-name: {{ .Release.Name }}-valhalla-0
+      initContainers:
+        # Same skip rules as the Overpass Job; /data/.swap-skip tells the later
+        # containers there is nothing to do.
+        - name: download
+          image: {{ .Values.geo.overpass.image | quote }}
+          env:
+            - name: REGIONS_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: regions-sha
+            - name: CURRENT_SHA
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: current-sha
+            - name: REGION_URLS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-geo-regions
+                  key: region-urls
+          command: ["bash", "-ec"]
+          args:
+            - |
+              rm -f /data/.swap-skip
+              if [ ! -f /data/.imported ]; then
+                echo "no data yet; the first start imports ${REGIONS_SHA}"
+                touch /data/.swap-skip; exit 0
+              fi
+              if [ ! -f /data/regions.sha ]; then
+                if [ -z "${CURRENT_SHA}" ]; then
+                  echo "no /data/regions.sha: set geo.regionSwap.currentRegions to the regions this volume was built for"
+                  exit 1
+                fi
+                echo "${CURRENT_SHA}" > /data/regions.sha
+              fi
+              if [ "$(cat /data/regions.sha)" = "${REGIONS_SHA}" ]; then
+                echo "already ${REGIONS_SHA}"
+                touch /data/.swap-skip; exit 0
+              fi
+              rm -f /data/staging.osm.pbf /data/part*.osm.pbf
+              i=0
+              for url in ${REGION_URLS}; do
+                curl -fsSL -o /data/part$i.osm.pbf "$url"
+                i=$((i+1))
+              done
+              if [ "$i" -gt 1 ]; then
+                osmium merge -o /data/staging.osm.pbf /data/part*.osm.pbf
+                rm /data/part*.osm.pbf
+              else
+                mv /data/part0.osm.pbf /data/staging.osm.pbf
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+        - name: build
+          image: {{ .Values.geo.valhalla.image | quote }}
+          command: ["bash", "-ec"]
+          args:
+            - |
+              [ -f /data/.swap-skip ] && { echo "nothing to build"; exit 0; }
+              rm -rf /data/tiles-new /data/admins-new.sqlite
+              valhalla_build_config --mjolnir-tile-dir /data/tiles-new \
+                --mjolnir-timezone /data/timezones.sqlite \
+                --mjolnir-admin /data/admins-new.sqlite > /data/valhalla-new.json
+              valhalla_build_admins --config /data/valhalla-new.json /data/staging.osm.pbf
+              valhalla_build_tiles -c /data/valhalla-new.json /data/staging.osm.pbf
+              rm /data/staging.osm.pbf /data/valhalla-new.json
+              # Refuse to swap in an empty tile set.
+              TILES=$(find /data/tiles-new -name '*.gph' | wc -l)
+              echo "validation: ${TILES} tiles"
+              [ "${TILES}" -gt 0 ]
+          {{- with .Values.geo.regionSwap.valhallaResources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: swap
+          image: {{ .Values.geo.regionSwap.shellKubectlImage | quote }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              [ -f /data/.swap-skip ] && { echo "nothing to swap"; exit 0; }
+              rm -rf /data/tiles-old /data/admins-old.sqlite
+              mv /data/tiles /data/tiles-old
+              mv /data/tiles-new /data/tiles
+              mv /data/admins.sqlite /data/admins-old.sqlite
+              mv /data/admins-new.sqlite /data/admins.sqlite
+              echo {{ $sha }} > /data/regions.sha
+              kubectl delete pod {{ .Release.Name }}-valhalla-0 --wait=false
+              kubectl rollout restart deploy/{{ .Release.Name }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data-{{ .Release.Name }}-valhalla-0
+{{- end }}
