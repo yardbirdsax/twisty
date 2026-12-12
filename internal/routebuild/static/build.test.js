@@ -168,6 +168,37 @@ test('requestScore shows the summed score with no color', function(t, done) {
   });
 });
 
+// --- score delta ---
+
+test('requestScore shows the increase over the previous final score', function(t, done) {
+  var els = {};
+  var documentStub = makeCtx().document;
+  var baseGet = documentStub.getElementById;
+  documentStub.getElementById = function(id) {
+    if (!els[id]) els[id] = baseGet(id);
+    return els[id];
+  };
+  var scores = [1000, 2234.4];
+  var ctx = loadBuildJS(makeCtx({
+    document: documentStub,
+    fetch: function(url) {
+      return Promise.resolve({ ok: true, json: function() {
+        return Promise.resolve({ score: url === '/api/score' ? scores.shift() : 0, pending_tiles: 0, failed_tiles: 0 });
+      } });
+    },
+  }));
+  ctx.legs = [{ points: [[40.0, -75.0], [40.1, -75.1]] }];
+  ctx.requestScore();
+  setImmediate(function() {
+    assert.ok(!els['score-delta'], 'no delta for the first score');
+    ctx.requestScore();
+    setImmediate(function() {
+      assert.equal(els['score-delta'].textContent, '+' + (1234).toLocaleString());
+      done();
+    });
+  });
+});
+
 // --- markerColor ---
 
 test('markerColor returns green for index 0', function() {
