@@ -173,13 +173,22 @@ spec:
               mv /db/db-new /db/db
               echo {{ $sha }} > /db/regions.sha
               # The image has no supervisorctl socket, kill or pkill binaries,
-              # and `dispatcher --terminate` fails after the rename.
-              kubectl exec {{ $sts }}-0 -- bash -ec '
-                for d in /proc/[0-9]*; do
-                  case "$(tr "\0" " " < $d/cmdline 2>/dev/null)" in
-                    /app/bin/dispatcher\ --osm-base*) kill "${d#/proc/}" ;;
-                  esac
-                done'
+              # and `dispatcher --terminate` fails after the rename. The pod
+              # may be replaced just after the wait above, so retry; the swap
+              # is already done and a re-run would skip, so this must succeed.
+              n=0
+              until kubectl wait --for=condition=Ready pod/{{ $sts }}-0 --timeout=10m \
+                && kubectl exec {{ $sts }}-0 -- bash -ec '
+                  for d in /proc/[0-9]*; do
+                    case "$(tr "\0" " " < $d/cmdline 2>/dev/null)" in
+                      /app/bin/dispatcher\ --osm-base*) kill "${d#/proc/}" ;;
+                    esac
+                  done'
+              do
+                n=$((n+1))
+                [ "$n" -lt 10 ] || { echo "could not restart the dispatcher"; exit 1; }
+                sleep 5
+              done
               kubectl rollout restart deploy/{{ .Release.Name }}
           volumeMounts:
             - name: data
