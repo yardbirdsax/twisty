@@ -55,7 +55,7 @@ was built for: set it to the old regions in the same change that edits
 
 Overpass: builds `/db/db-new` with `geo.regionSwap.flushSize` (default 2, a 2Gi
 memory limit; allow hours for large regions) and requires highway ways inside
-the extract's header bounding box. The swap moves `/db/db` to `/db/db-old`,
+the extract's bounding box (read from the header, or from the data when the header has none, as after a merge). The swap moves `/db/db` to `/db/db-old`,
 waits for the Overpass pod to be Ready, moves the new data into place, records
 `/db/regions.sha` and kills the dispatcher, which supervisord restarts on the new data. This is not zero
 downtime: expect a few seconds of 502s from Overpass.
