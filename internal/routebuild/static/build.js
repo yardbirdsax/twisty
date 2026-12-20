@@ -1406,24 +1406,12 @@ function requestViewportScore() {
     north: bounds.getNorth()
   };
 
-  statusManager.set('scoring', '⏳ Refreshing viewport...', false);
+  rebuildSegmentLayer();
+  if (overlayMode !== OVERLAY_ROADS) { connectSSE(); }
+  loadVisibleSegments();
 
-  authFetch('/api/refresh-viewport', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
-    body: JSON.stringify(payload)
-  })
-  .then(function() {
-    rebuildSegmentLayer();
-    if (overlayMode !== OVERLAY_ROADS) { connectSSE(); }
-    loadVisibleSegments();
-
-    statusManager.set('scoring', '⏳ Scoring viewport...', false);
-    pollViewportScore(payload);
-  })
-  .catch(function(err) {
-    statusManager.set('scoring', 'Score error', false);
-  });
+  statusManager.set('scoring', '⏳ Scoring viewport...', false);
+  pollViewportScore(payload);
 }
 
 function showToast(msg) {
