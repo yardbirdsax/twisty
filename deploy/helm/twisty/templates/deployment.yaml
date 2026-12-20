@@ -59,6 +59,10 @@ spec:
             {{- with include "twisty.overpassUrl" . }}
             - --overpass-url={{ . }}
             {{- end }}
+            {{- if .Values.routes.bucket }}
+            - --routes-bucket={{ .Values.routes.bucket }}
+            - --routes-table={{ required "routes.table is required when routes.bucket is set" .Values.routes.table }}
+            {{- end }}
           env:
             - name: TWISTY_OIDC_CLIENT_SECRET_FILE
               value: /etc/twisty/oidc-client-secret
@@ -66,6 +70,20 @@ spec:
               value: /etc/twisty/oidc-cookie-key
             - name: TWISTY_OIDC_ACCOUNT_KEY_FILE
               value: /etc/twisty/oidc-account-key
+            {{- if .Values.routes.bucket }}
+            - name: AWS_REGION
+              value: {{ .Values.routes.region | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: AWS_SECRET_ACCESS_KEY
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080

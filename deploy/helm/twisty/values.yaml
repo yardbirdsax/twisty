@@ -19,8 +19,19 @@ oidc:
 
 # Name of an existing Secret (required) with the keys:
 #   oidc-client-secret, oidc-cookie-key, oidc-account-key, invites.toml
+# and, when routes.bucket is set, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
 # It is mounted as a directory so invites.toml edits hot reload.
 existingSecret: ""
+
+# Shared route storage (the Copy link feature). Empty bucket leaves sharing off:
+# /api/share and /r/<id> answer 503. Set bucket and table together. The AWS keys
+# AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are read from existingSecret.
+routes:
+  # S3 bucket for route bodies.
+  bucket: ""
+  # DynamoDB table for link records.
+  table: ""
+  region: us-east-1
 
 # The invite allowlist as TOML (see the Allowlist docs). When set, it is
 # rendered into a ConfigMap mounted at /etc/twisty-invites and the Secret's
