@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 )
 
@@ -18,7 +19,10 @@ const (
 	// Secure, Path=/ and no Domain.
 	SessionCookie = "__Host-twisty_session"
 	flowCookie    = "__Host-twisty_flow"
-	flowTTL       = 10 * time.Minute
+	// returnCookie remembers a shared-link page a signed-out visitor asked
+	// for, so a completed login can go back to it.
+	returnCookie = "__Host-twisty_return"
+	flowTTL      = 10 * time.Minute
 )
 
 // Session is everything the session cookie holds.
@@ -155,3 +159,7 @@ func randomString() (string, error) {
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
+
+// sharedLinkPath matches /r/<id>, the only page a login returns to besides
+// SuccessRedirect. The id is 22 URL-safe base64 characters.
+var sharedLinkPath = regexp.MustCompile(`^/r/[A-Za-z0-9_-]{22}$`)

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yardbirdsax/twisty/internal/hostedauth"
 	"github.com/yardbirdsax/twisty/internal/routelink"
 	"github.com/yardbirdsax/twisty/internal/routestore"
 )
@@ -188,5 +189,106 @@ func TestShareRejectsOversizedPayloads(t *testing.T) {
 	sb.WriteString(`]}`)
 	if rec := b.post("/api/share", sb.String()); rec.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Errorf("incompressible route: %d, want 413", rec.StatusCode)
+	}
+}
+func getRoute(t *testing.T, b *browser, path string) [][]float64 {
+	t.Helper()
+	rec := b.api(path)
+	if rec.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: %d %q", path, rec.StatusCode, rec.body)
+	}
+	var got routeResponse
+	if err := json.Unmarshal([]byte(rec.body), &got); err != nil {
+		t.Fatal(err)
+	}
+	return got.Points
+}
+
+func TestSecondUserOpensSharedLink(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	e.srv.publicURL = "https://twisty.example"
+	alice := e.newBrowser()
+	alice.mustSignIn()
+	link := shareURL(t, alice, `{"points":[[40.1,-75.2],[40.2,-75.3]]}`)
+	path := strings.TrimPrefix(link, "https://twisty.example")
+
+	bob := e.newBrowser()
+	if rec := bob.signIn(map[string]any{"sub": "other-sub", "email": "op@example.com"}); !bob.has("__Host-twisty_session") {
+		t.Fatalf("second sign-in failed: %d", rec.StatusCode)
+	}
+	got := getRoute(t, bob, strings.Replace(path, "/r/", "/api/route/", 1))
+	if len(got) != 2 || got[0][0] != 40.1 || got[1][1] != -75.3 {
+		t.Errorf("route = %v, want the shared points", got)
+	}
+	if page := bob.get(path); page.StatusCode != http.StatusOK || !strings.Contains(page.body, "/static/build.js") {
+		t.Errorf("GET %s: %d, want the editor page", path, page.StatusCode)
+	}
+}
+
+func TestSharedLinkResponseExposesOnlyPoints(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	e.srv.publicURL = "https://twisty.example"
+	b := e.newBrowser()
+	b.mustSignIn()
+	link := shareURL(t, b, `{"points":[[40.1,-75.2]]}`)
+
+	rec := b.api(strings.Replace(strings.TrimPrefix(link, "https://twisty.example"), "/r/", "/api/route/", 1))
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(rec.body), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if len(fields) != 1 || fields["points"] == nil {
+		t.Errorf("response fields = %v, want only points", fields)
+	}
+}
+
+func TestUnknownLink(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	b := e.newBrowser()
+	b.mustSignIn()
+	unknown := "/r/" + strings.Repeat("A", 22)
+
+	if rec := b.get(unknown); rec.StatusCode != http.StatusNotFound || !strings.Contains(rec.body, "doesn't exist") {
+		t.Errorf("page: %d %q, want 404 not-found page", rec.StatusCode, rec.body)
+	}
+	if rec := b.api("/api/route/" + strings.Repeat("A", 22)); rec.StatusCode != http.StatusNotFound {
+		t.Errorf("api: %d, want 404", rec.StatusCode)
+	}
+	if rec := b.api("/api/route/short"); rec.StatusCode != http.StatusNotFound {
+		t.Errorf("malformed id: %d, want 404", rec.StatusCode)
+	}
+}
+
+func TestSignedOutLinkRedirectsBackAfterLogin(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	b := e.newBrowser()
+	link := "/r/" + strings.Repeat("A", 22)
+
+	if rec := b.get(link); rec.StatusCode != http.StatusFound || rec.location() != "/login" {
+		t.Fatalf("signed out: %d %q, want redirect to /login", rec.StatusCode, rec.location())
+	}
+	code, state := b.beginLogin(nil)
+	if rec := b.callback(code, state); rec.location() != link {
+		t.Errorf("after login redirected to %q, want %q", rec.location(), link)
+	}
+	if b.has("__Host-twisty_return") {
+		t.Error("return cookie not cleared after login")
+	}
+}
+
+func TestRejectedLoginDoesNotReachLink(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	b := e.newBrowser()
+	b.get("/r/" + strings.Repeat("A", 22))
+
+	code, state := b.beginLogin(map[string]any{"email": "stranger@example.com"})
+	rec := b.callback(code, state)
+	if b.has(hostedauth.SessionCookie) || rec.location() != "/login?error=1" {
+		t.Errorf("rejected login: %q, want /login?error=1 and no session", rec.location())
 	}
 }

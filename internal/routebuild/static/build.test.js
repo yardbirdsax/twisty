@@ -2096,3 +2096,67 @@ test('shareRoute shows the endpoint error and copies nothing', async function() 
   assert.deepEqual(h.copied, []);
   assert.equal(h.statusEl.textContent, '⚠ Could not copy link: sharing is not configured');
 });
+
+// --- open shared route ---
+
+function openSharedCtx(path, confirmAnswer) {
+  var asked = [];
+  var replaced = [];
+  var ctx = makeCtx({
+    fetch: function(url) {
+      if (url === '/api/route/' + 'A'.repeat(22)) {
+        return Promise.resolve({ ok: true, status: 200, json: function() { return Promise.resolve({ points: [[40, -75], [41, -76]] }); } });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: function() { return Promise.resolve({}); } });
+    },
+  });
+  ctx.window.location = { pathname: path };
+  ctx.window.confirm = function(msg) { asked.push(msg); return confirmAnswer; };
+  ctx.window.history = { replaceState: function(_s, _t, url) { replaced.push(url); } };
+  return { ctx: ctx, asked: asked, replaced: replaced };
+}
+
+test('openSharedRoute loads the shared route without asking when there is no local route', async function() {
+  var h = openSharedCtx('/r/' + 'A'.repeat(22), false);
+  var ctx = loadBuildJS(h.ctx);
+
+  await ctx.openSharedRoute();
+
+  assert.equal(h.asked.length, 0);
+  assert.deepEqual(Array.from(ctx.waypoints, function(w) { return Array.from(w); }), [[40, -75], [41, -76]]);
+  assert.deepEqual(h.replaced, ['/app']);
+});
+
+test('openSharedRoute asks before replacing a local route and replaces it on confirm', async function() {
+  var h = openSharedCtx('/r/' + 'A'.repeat(22), true);
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[1, 2]];
+
+  await ctx.openSharedRoute();
+
+  assert.equal(h.asked.length, 1);
+  assert.equal(ctx.waypoints.length, 2);
+});
+
+test('openSharedRoute keeps the local route when the confirmation is cancelled', async function() {
+  var h = openSharedCtx('/r/' + 'A'.repeat(22), false);
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[1, 2]];
+
+  await ctx.openSharedRoute();
+
+  assert.equal(h.asked.length, 1);
+  assert.deepEqual(Array.from(ctx.waypoints[0]), [1, 2]);
+  assert.equal(ctx.waypoints.length, 1);
+  assert.deepEqual(h.replaced, ['/app']);
+});
+
+test('openSharedRoute does nothing on other pages', async function() {
+  var h = openSharedCtx('/app', true);
+  var ctx = loadBuildJS(h.ctx);
+
+  await ctx.openSharedRoute();
+
+  assert.deepEqual(h.replaced, []);
+  assert.equal(ctx.waypoints.length, 0);
+});
