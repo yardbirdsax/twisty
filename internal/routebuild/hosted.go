@@ -27,6 +27,8 @@ type hostedRuntime struct {
 	probe     string
 	proxies   []*net.IPNet
 	ipHeader  string
+	sharer    *sharer
+	publicURL string
 }
 
 // hostedFlagsSet reports whether any hosted-only setting is present. Setting
@@ -35,7 +37,8 @@ type hostedRuntime struct {
 func (p Params) hostedFlagsSet() bool {
 	return p.PublicURL != "" || p.OIDCIssuer != "" || p.OIDCClientID != "" ||
 		p.OIDCClientSecret != "" || p.CookieKey != "" || p.AccountKey != "" || p.InvitesPath != "" ||
-		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.ProbeAddr != "" || p.Debug || len(p.TrustedProxies) > 0 || p.ClientIPHeader != ""
+		p.SessionLifetime != 0 || p.ListenAddr != "" || p.AdminAddr != "" || p.AllowPublicAdmin || p.ProbeAddr != "" || p.Debug || len(p.TrustedProxies) > 0 || p.ClientIPHeader != "" ||
+		p.RoutesBucket != "" || p.RoutesTable != ""
 }
 
 // validateHosted names every missing or invalid hosted setting at once.
@@ -79,6 +82,9 @@ func (p Params) validateHosted() error {
 		if p.ProbeAddr == p.ListenAddr || p.ProbeAddr == p.AdminAddr {
 			return errors.New("--probe-addr must differ from --listen and --admin-addr")
 		}
+	}
+	if (p.RoutesBucket != "") != (p.RoutesTable != "") {
+		return errors.New("--routes-bucket and --routes-table must be set together")
 	}
 	if _, err := parseTrustedProxies(p.TrustedProxies); err != nil {
 		return err
@@ -146,7 +152,13 @@ func newHostedRuntime(p Params) (*hostedRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &hostedRuntime{auth: h, allowlist: al, listen: p.ListenAddr, admin: p.AdminAddr, probe: p.ProbeAddr, proxies: proxies, ipHeader: p.ClientIPHeader}, nil
+	var sh *sharer
+	if p.RoutesBucket != "" {
+		if sh, err = newSharer(context.Background(), p.RoutesBucket, p.RoutesTable); err != nil {
+			return nil, fmt.Errorf("--routes-bucket: %w", err)
+		}
+	}
+	return &hostedRuntime{auth: h, allowlist: al, listen: p.ListenAddr, admin: p.AdminAddr, probe: p.ProbeAddr, proxies: proxies, ipHeader: p.ClientIPHeader, sharer: sh, publicURL: p.PublicURL}, nil
 }
 
 // adminHandler serves the routes that must never be public: the load-balancer
@@ -307,6 +319,8 @@ func (h *hostedRuntime) serve(ctx context.Context, srv *buildServer, center geoc
 	fmt.Fprintf(os.Stderr, "Hosted mode: public listener on %s, admin listener on %s\n", pub.Addr(), adm.Addr())
 
 	srv.shutdown = make(chan struct{})
+	srv.sharer = h.sharer
+	srv.publicURL = h.publicURL
 	publicSrv := newPublicServer(srv.hostedHandler(h.auth, h.allowlist.Role))
 	publicSrv.Handler = trustProxyClientIP(h.proxies, h.ipHeader, publicSrv.Handler)
 	publicSrv.RegisterOnShutdown(func() { close(srv.shutdown) })

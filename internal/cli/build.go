@@ -63,6 +63,8 @@ func newBuildCmd() *cobra.Command {
 	f.BoolVar(&p.Debug, "debug", false, "Hosted: honor -v. Without it hosted mode ignores -v, since debug logs can carry request detail")
 	f.StringSliceVar(&p.TrustedProxies, "trusted-proxy", nil, "Hosted: CIDR of a reverse proxy trusted to set --client-ip-header; repeatable. Requires --client-ip-header")
 	f.StringVar(&p.ClientIPHeader, "client-ip-header", "", "Hosted: header carrying the client address chain (e.g. X-Forwarded-For), honored only from --trusted-proxy peers. Requires --trusted-proxy")
+	f.StringVar(&p.RoutesBucket, "routes-bucket", "", "Hosted: S3 bucket for shared route bodies; AWS credentials come from the standard AWS environment. Requires --routes-table")
+	f.StringVar(&p.RoutesTable, "routes-table", "", "Hosted: DynamoDB table for shared route links. Requires --routes-bucket")
 	return cmd
 }
 

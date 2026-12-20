@@ -105,6 +105,8 @@ type Params struct {
 	Debug            bool          // hosted mode ignores Verbose unless this is set
 	TrustedProxies   []string      // CIDRs allowed to set ClientIPHeader
 	ClientIPHeader   string        // header carrying the client address chain; both empty ignores it
+	RoutesBucket     string        // S3 bucket for shared route bodies; set together with RoutesTable
+	RoutesTable      string        // DynamoDB table for shared route links; set together with RoutesBucket
 }
 
 // Run starts the route-build web server and blocks until it exits.
@@ -254,7 +256,9 @@ type buildServer struct {
 	tileAttrib  string
 	tileReady   chan quality.Tile
 	broker      *sseBroker
-	hosted      bool // set by hostedHandler; tells the editor page it is served behind sign-in
+	hosted      bool    // set by hostedHandler; tells the editor page it is served behind sign-in
+	sharer      *sharer // hosted only; nil when sharing is not configured
+	publicURL   string  // hosted only; origin used in share links
 
 	// sessionCheck is set only in hosted mode. It returns an error once the
 	// caller's session has ended, and an open segments stream calls it every

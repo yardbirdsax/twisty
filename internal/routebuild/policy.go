@@ -29,6 +29,7 @@ var hostedPolicy = hostedauth.Policy{
 	"/api/tiles":            hostedauth.RuleSession,
 	"/api/geocode":          hostedauth.RuleSession,
 	"/api/reverse-geocode":  hostedauth.RuleSession,
+	"POST /api/share":       hostedauth.RuleSession,
 	"/api/refresh-viewport": hostedauth.RuleOperator,
 	"/api/health":           hostedauth.RulePrivate,
 	"/api/debug/tiles":      hostedauth.RulePrivate,
@@ -40,13 +41,14 @@ var hostedPolicy = hostedauth.Policy{
 // /auth/* fall through to "/" (a session route) and sign-in can never start.
 func (s *buildServer) hostedMux(h *hostedauth.Handler) *http.ServeMux {
 	mux := s.newMux()
-	mux.HandleFunc("GET /{$}", handleLanding)          // literal: the coverage test scans for it
-	mux.HandleFunc("GET /docs", handleDocs)            // literal: the coverage test scans for it
-	mux.HandleFunc("GET /docs/{$}", handleDocs)        // literal: the coverage test scans for it
-	mux.HandleFunc("GET /docs/{page}", handleDocs)     // literal: the coverage test scans for it
-	mux.HandleFunc("GET /app", s.handleIndex)          // literal: the coverage test scans for it
-	mux.HandleFunc("GET /login", hostedauth.LoginPage) // literal: the coverage test scans for it
-	mux.HandleFunc("GET /api/session", h.Account)      // literal: the coverage test scans for it
+	mux.HandleFunc("GET /{$}", handleLanding)           // literal: the coverage test scans for it
+	mux.HandleFunc("GET /docs", handleDocs)             // literal: the coverage test scans for it
+	mux.HandleFunc("GET /docs/{$}", handleDocs)         // literal: the coverage test scans for it
+	mux.HandleFunc("GET /docs/{page}", handleDocs)      // literal: the coverage test scans for it
+	mux.HandleFunc("GET /app", s.handleIndex)           // literal: the coverage test scans for it
+	mux.HandleFunc("GET /login", hostedauth.LoginPage)  // literal: the coverage test scans for it
+	mux.HandleFunc("GET /api/session", h.Account)       // literal: the coverage test scans for it
+	mux.HandleFunc("POST /api/share", s.handleShare(h)) // literal: the coverage test scans for it
 	h.Register(mux)
 	return mux
 }
