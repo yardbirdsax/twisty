@@ -78,7 +78,7 @@ Then open `http://localhost:8080` in your browser. Click the map to add waypoint
 
 - Clicking the map adds a waypoint. Each new waypoint triggers a Valhalla routing call for the leg between it and the previous waypoint.
 - Road curvature data is fetched from Overpass on demand (cached on disk). Tiles are fetched in the background as you pan; the score updates automatically when they arrive.
-- The "Refresh score" button clears and re-fetches all tiles in the current viewport, useful after cache staleness.
+- The "Refresh score" button re-requests scores for the current viewport; the server decides whether cached tiles are reused.
 - Routes and waypoints are saved to `localStorage` automatically so your work survives a page refresh.
 - The **Save / Load** buttons let you persist routes as `.twisty.json` files to share between sessions or machines.
 - Toggle between **Way view** (segments colored by curvature tier) and **Road view** (segments colored by aggregate road score) using the button in the stats panel.
