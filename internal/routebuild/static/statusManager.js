@@ -1,6 +1,6 @@
 'use strict';
 (function(global) {
-  var SLOTS = ['routing', 'scoring', 'roads'];
+  var SLOTS = ['share', 'routing', 'scoring', 'roads'];
 
   function createStatusManager(el) {
     var state = {};
