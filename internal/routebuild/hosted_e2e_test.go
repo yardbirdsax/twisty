@@ -316,7 +316,7 @@ func TestE2ESignedOutSurface(t *testing.T) {
 			if rec.StatusCode != http.StatusNotFound {
 				t.Errorf("%s: %d, want 404 (admin listener only)", pattern, rec.StatusCode)
 			}
-		case path == "/app":
+		case path == "/app" || strings.HasPrefix(path, "/r/"):
 			if rec.StatusCode != http.StatusFound || rec.location() != "/login" {
 				t.Errorf("%s: %d %q, want redirect to /login", pattern, rec.StatusCode, rec.location())
 			}

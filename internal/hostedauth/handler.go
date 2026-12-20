@@ -237,7 +237,12 @@ func (h *Handler) Callback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.cfg.FailureRedirect, http.StatusFound)
 		return
 	}
-	http.Redirect(w, r, h.cfg.SuccessRedirect, http.StatusFound)
+	dest := h.cfg.SuccessRedirect
+	if c, err := r.Cookie(returnCookie); err == nil && sharedLinkPath.MatchString(c.Value) {
+		dest = c.Value
+	}
+	h.clearCookie(w, returnCookie)
+	http.Redirect(w, r, dest, http.StatusFound)
 }
 
 func (h *Handler) complete(w http.ResponseWriter, r *http.Request) error {

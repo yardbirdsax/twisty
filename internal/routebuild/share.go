@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +58,19 @@ func (sh *sharer) share(ctx context.Context, owner string, points []geo.Coord) (
 // payload is rejected without being buffered. It is well above what fits in
 // routestore.MaxCompressedBytes; that cap is the real limit.
 const maxShareBodyBytes = 16 << 20
+
+// load returns the route behind a link ID, or nil if the ID is unknown.
+func (sh *sharer) load(ctx context.Context, id string) ([]geo.Coord, error) {
+	rec, err := sh.links.Lookup(id)
+	if err != nil || rec == nil {
+		return nil, err
+	}
+	points, err := sh.store.Load(ctx, rec.ContentHash)
+	if errors.Is(err, routestore.ErrNotFound) {
+		return nil, nil
+	}
+	return points, err
+}
 
 type shareRequest struct {
 	Points [][]float64 `json:"points"`
@@ -122,6 +137,76 @@ func (s *buildServer) handleShare(auth *hostedauth.Handler) http.HandlerFunc {
 		json.NewEncoder(w).Encode(shareResponse{URL: strings.TrimRight(s.publicURL, "/") + "/r/" + id})
 	}
 }
+
+type routeResponse struct {
+	Points [][]float64 `json:"points"`
+}
+
+// handleRoute returns the route behind a link ID and nothing else: no owner,
+// hash or timestamps.
+func (s *buildServer) handleRoute(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	points, ok := s.sharedRoute(w, r)
+	if !ok {
+		return
+	}
+	if points == nil {
+		http.Error(w, "route not found", http.StatusNotFound)
+		return
+	}
+	resp := routeResponse{Points: make([][]float64, len(points))}
+	for i, p := range points {
+		resp.Points[i] = []float64{p.Lat, p.Lon}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+// handleSharedPage serves the editor at /r/<id>, which then fetches the route.
+// An unknown ID gets a "this route doesn't exist" page instead.
+func (s *buildServer) handleSharedPage(w http.ResponseWriter, r *http.Request) {
+	points, ok := s.sharedRoute(w, r)
+	if !ok {
+		return
+	}
+	if points == nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, routeNotFoundHTML)
+		return
+	}
+	s.handleIndex(w, r)
+}
+
+// sharedRoute loads the route for the {id} path value. It reports ok=false
+// after writing an error response; a nil route with ok=true means unknown ID.
+func (s *buildServer) sharedRoute(w http.ResponseWriter, r *http.Request) ([]geo.Coord, bool) {
+	if s.sharer == nil {
+		http.Error(w, "sharing is not configured", http.StatusServiceUnavailable)
+		return nil, false
+	}
+	id := r.PathValue("id")
+	if !linkIDPattern.MatchString(id) {
+		return nil, true
+	}
+	points, err := s.sharer.load(r.Context(), id)
+	if err != nil {
+		slog.Error("load shared route", "err", err)
+		http.Error(w, "could not load route", http.StatusInternalServerError)
+		return nil, false
+	}
+	return points, true
+}
+
+// linkIDPattern is the shape of a link ID: 22 URL-safe base64 characters.
+var linkIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
+
+const routeNotFoundHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Route not found</title></head>
+<body style="font-family:sans-serif;text-align:center;margin-top:20vh">
+<h1>This route doesn't exist</h1>
+<p><a href="/app">Open the route builder</a></p>
+</body></html>`
 
 func validCoord(lat, lon float64) bool {
 	return !math.IsNaN(lat) && !math.IsNaN(lon) && math.Abs(lat) <= 90 && math.Abs(lon) <= 180

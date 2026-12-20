@@ -1180,8 +1180,42 @@ function checkSession() {
       // dropped, never loaded or moved into an account.
       localStorage.removeItem(LEGACY_DRAFT_KEY);
       restoreState();
+      openSharedRoute();
     })
     .catch(function() {});
+}
+
+var SHARED_ROUTE_PATH = /^\/r\/([A-Za-z0-9_-]{22})$/;
+var SHARED_ROUTE_ZOOM = 12;
+
+// openSharedRoute loads the route behind /r/<id> as the current local route,
+// asking first if one is already in progress. The page then moves to /app, so
+// a reload does not ask again.
+function openSharedRoute() {
+  var match = SHARED_ROUTE_PATH.exec(window.location.pathname);
+  if (!match) return Promise.resolve();
+  return authFetch('/api/route/' + match[1])
+    .then(function(resp) {
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return resp.json();
+    })
+    .then(function(data) {
+      if (sessionEnded) return;
+      if (waypoints.length > 0 && !window.confirm('Replace your current route with the shared route?')) return;
+      applyRouteState({
+        waypoints: data.points,
+        legs: data.points.slice(1).map(function() { return null; }),
+        center: data.points[0],
+        zoom: SHARED_ROUTE_ZOOM
+      });
+    })
+    .catch(function(err) {
+      if (sessionEnded) return;
+      showToast('Could not open shared route: ' + err.message);
+    })
+    .then(function() {
+      window.history.replaceState(null, '', '/app');
+    });
 }
 
 loadPrefs();

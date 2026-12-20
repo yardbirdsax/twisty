@@ -143,6 +143,9 @@ func (h *Handler) deny(w http.ResponseWriter, r *http.Request) {
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 		!strings.HasPrefix(r.URL.Path, "/api/") &&
 		strings.Contains(r.Header.Get("Accept"), "text/html") {
+		if sharedLinkPath.MatchString(r.URL.Path) {
+			h.setCookie(w, returnCookie, r.URL.Path, flowTTL)
+		}
 		http.Redirect(w, r, LoginPath, http.StatusFound)
 		return
 	}
