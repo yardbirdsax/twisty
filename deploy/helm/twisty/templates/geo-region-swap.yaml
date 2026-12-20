@@ -162,7 +162,8 @@ spec:
               rm /db/staging.osm.bz2
               log "validation: starting"
               # Refuse to swap in a database with no roads in the extract's area.
-              WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${BOX});out count;" \
+              # Counting every way in a multi-state box takes about a minute on a cold volume.
+              WAYS=$(echo "[out:json][timeout:900];way[\"highway\"](${BOX});out count;" \
                 | /app/bin/osm3s_query --db-dir=/db/db-new/ | tr -d '\n ' | sed -n 's/.*"ways":"\([0-9]*\)".*/\1/p')
               log "validation: ${WAYS:-0} highway ways in ${BOX}"
               [ "${WAYS:-0}" -gt 0 ]
