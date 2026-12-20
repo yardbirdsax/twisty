@@ -25,6 +25,9 @@
   #stats .fetch-status { border-top: 1px solid #eee; padding-top: 8px; margin-top: 4px; font-size: 11px; color: #f59e0b; }
   #stats .fetch-status.done { color: #16a34a; }
 
+  #missing-data-warning { margin-top: 8px; background: #fffbeb; border: 1px solid #f59e0b; border-left: 3px solid #f59e0b; border-radius: 4px; padding: 6px 8px; font-size: 11px; color: #92400e; }
+  #missing-data-warning[hidden] { display: none; }
+
   #waypoints-section { border-top: 1px solid #eee; padding-top: 8px; margin-top: 8px; }
   #waypoints-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; margin-bottom: 0; }
   #waypoints-header .label { font-size: 11px; text-transform: uppercase; color: #666; letter-spacing: 0.5px; margin-bottom: 0; }
@@ -126,6 +129,7 @@
   </div>
   <input type="file" id="file-input" accept=".twisty.json,.json" style="display:none;">
   <div class="fetch-status done" id="fetch-status">Click map to start</div>
+  <div id="missing-data-warning" hidden>⚠ <b>Road data unavailable</b> for part of this view. Twistiness scores and the overlay may be incomplete there.</div>
   <div id="waypoints-section">
     <!-- JS handlers (toggleWaypointsPanel, startAddWaypoint) defined in build.js and bound in bindings.js -->
     <div id="waypoints-header">

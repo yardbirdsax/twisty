@@ -201,6 +201,7 @@ type TileFetchConfig struct {
 	RetryDelay     time.Duration    // initial backoff delay for retries (default: 2s)
 	Progress       ProgressReporter // nil → NoopProgressReporter
 	SkipParse      bool             // fetch and cache tiles only; return nil Ways instead of parsing them
+	OnEmpty        func(Tile)       // called for a tile whose response has no elements; such tiles are not cached
 }
 
 // ensureTileFetchDefaults sets default values on cfg for any zero-value fields.
@@ -302,7 +303,15 @@ func FetchTiledWaysForTiles(ctx context.Context, tiles []Tile, cfg TileFetchConf
 					failed++
 					raw = nil
 				} else {
-					if writeErr := cfg.Cache.Write(tile, raw); writeErr != nil {
+					// An empty result usually means the tile is outside the regions
+					// Overpass has loaded. Do not cache it, so a later Overpass
+					// update is picked up.
+					if isEmptyTile(raw) {
+						cfg.Logger.Info("empty overpass result, not caching", "south", tile.South, "west", tile.West)
+						if cfg.OnEmpty != nil {
+							cfg.OnEmpty(tile)
+						}
+					} else if writeErr := cfg.Cache.Write(tile, raw); writeErr != nil {
 						cfg.Logger.Warn("cache write error", "south", tile.South, "west", tile.West, "error", writeErr)
 					}
 
@@ -349,6 +358,21 @@ func FetchTiledWaysForTiles(ctx context.Context, tiles []Tile, cfg TileFetchConf
 	}
 
 	return mergeAndDeduplicate(allTileData, cfg.Logger)
+}
+
+// emptyTileMaxBytes bounds the size of a response that is checked for emptiness.
+// A response with no elements is tiny, so larger ones are skipped without decoding.
+const emptyTileMaxBytes = 1024
+
+// isEmptyTile reports whether raw is a valid Overpass response with no elements.
+func isEmptyTile(raw []byte) bool {
+	if len(raw) > emptyTileMaxBytes {
+		return false
+	}
+	var resp struct {
+		Elements []json.RawMessage `json:"elements"`
+	}
+	return json.Unmarshal(raw, &resp) == nil && len(resp.Elements) == 0
 }
 
 // ParseTileData parses raw Overpass JSON bytes into a slice of Ways.

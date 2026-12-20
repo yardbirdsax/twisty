@@ -28,7 +28,12 @@ type TileStatus struct {
 	Cached  []Tile // already in the raw tile cache
 	Pending []Tile // missing from the cache; a fetch has been kicked off
 	Failed  []Tile // previously attempted and recorded as failed
+	Empty   []Tile // fetched recently and returned no data; not cached, not pending
 }
+
+// emptyTileRecheck is how long a tile that returned no data is left alone
+// before it is fetched again, in case Overpass has since been updated.
+const emptyTileRecheck = time.Hour
 
 // TileSet owns the bookkeeping around fetching and caching a working set of
 // map tiles for the build server: the raw TileCache handle (constructed once,
@@ -46,6 +51,7 @@ type TileSet struct {
 	tileReady   chan Tile
 
 	failedTiles sync.Map // key: Tile, value: struct{}
+	emptyTiles  sync.Map // key: Tile, value: time.Time the empty result was received
 	inFlight    sync.Map // key: Tile, value: context.CancelFunc; cancels an in-flight fetch for that tile
 }
 
@@ -73,6 +79,8 @@ func (ts *TileSet) Ensure(tiles []Tile, cancelStale bool) TileStatus {
 	for _, t := range tiles {
 		if ts.Cache.Has(t) {
 			status.Cached = append(status.Cached, t)
+		} else if ts.isRecentlyEmpty(t) {
+			status.Empty = append(status.Empty, t)
 		} else {
 			missing = append(missing, t)
 			status.Pending = append(status.Pending, t)
@@ -87,6 +95,12 @@ func (ts *TileSet) Ensure(tiles []Tile, cancelStale bool) TileStatus {
 	}
 
 	return status
+}
+
+// isRecentlyEmpty reports whether t returned no data less than emptyTileRecheck ago.
+func (ts *TileSet) isRecentlyEmpty(t Tile) bool {
+	at, ok := ts.emptyTiles.Load(t)
+	return ok && time.Since(at.(time.Time)) < emptyTileRecheck
 }
 
 // FetchMissing fetches tiles from Overpass, writing successes to the cache
@@ -166,8 +180,12 @@ func (ts *TileSet) FetchMissing(tiles []Tile, cancelStale bool) {
 	// Phase 2: fetch each claimed tile using its own context so a stale-sweep
 	// cancel on one tile does not affect the others.
 	for _, c := range claimed {
+		ts.emptyTiles.Delete(c.tile)
+		cfg.OnEmpty = func(t Tile) { ts.emptyTiles.Store(t, time.Now()) }
 		FetchTiledWaysForTiles(c.ctx, []Tile{c.tile}, cfg)
-		if ts.Cache.Has(c.tile) {
+		if _, empty := ts.emptyTiles.Load(c.tile); empty {
+			ts.failedTiles.Delete(c.tile)
+		} else if ts.Cache.Has(c.tile) {
 			ts.failedTiles.Delete(c.tile)
 			if ts.tileReady != nil {
 				select {

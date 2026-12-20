@@ -1066,6 +1066,7 @@ type segmentsResponse struct {
 	Features     []geojson.Feature `json:"features"`
 	PendingTiles int               `json:"pending_tiles"`
 	FailedTiles  int               `json:"failed_tiles"`
+	EmptyTiles   int               `json:"empty_tiles"`
 }
 
 func (s *buildServer) handleSegments(w http.ResponseWriter, r *http.Request) {
@@ -1100,6 +1101,7 @@ func (s *buildServer) handleSegments(w http.ResponseWriter, r *http.Request) {
 		Features:     filtered.Features,
 		PendingTiles: len(status.Pending),
 		FailedTiles:  len(status.Failed),
+		EmptyTiles:   len(status.Empty),
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
@@ -1110,6 +1112,7 @@ type roadSegmentsResponse struct {
 	Features     []geojson.RoadFeature `json:"features"`
 	PendingTiles int                   `json:"pending_tiles"`
 	FailedTiles  int                   `json:"failed_tiles"`
+	EmptyTiles   int                   `json:"empty_tiles"`
 }
 
 func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request) {
@@ -1142,6 +1145,7 @@ func (s *buildServer) handleRoadSegments(w http.ResponseWriter, r *http.Request)
 		Features:     filtered.Features,
 		PendingTiles: len(status.Pending),
 		FailedTiles:  len(status.Failed),
+		EmptyTiles:   len(status.Empty),
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)

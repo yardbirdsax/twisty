@@ -44,7 +44,7 @@ func TestTileSet_EnsureReportsPendingAndTriggersFetch(t *testing.T) {
 	overpassSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"elements":[]}`)) //nolint:errcheck
+		w.Write([]byte(`{"elements":[{"type":"way","id":1}]}`)) //nolint:errcheck
 	}))
 	defer overpassSrv.Close()
 
@@ -89,7 +89,7 @@ func TestTileSet_FetchMissingClearsFailedOnSuccess(t *testing.T) {
 	overpassSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"elements":[]}`)) //nolint:errcheck
+		w.Write([]byte(`{"elements":[{"type":"way","id":1}]}`)) //nolint:errcheck
 	}))
 	defer overpassSrv.Close()
 
@@ -122,7 +122,7 @@ func TestTileSet_FetchMissingDeduplicatesInFlightTiles(t *testing.T) {
 		<-firstRequestUnblock
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"elements":[]}`)) //nolint:errcheck
+		w.Write([]byte(`{"elements":[{"type":"way","id":1}]}`)) //nolint:errcheck
 	}))
 	defer overpassSrv.Close()
 
@@ -162,7 +162,7 @@ func TestTileSet_FetchMissing_cancelStale(t *testing.T) {
 		<-release
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"elements":[]}`)) //nolint:errcheck
+		w.Write([]byte(`{"elements":[{"type":"way","id":1}]}`)) //nolint:errcheck
 	}))
 	defer overpassSrv.Close()
 	defer releaseOnce()
@@ -238,7 +238,7 @@ func TestTileSet_FetchMissing_overlapTileContinuesOnStaleCancel(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"elements":[]}`)) //nolint:errcheck
+		w.Write([]byte(`{"elements":[{"type":"way","id":1}]}`)) //nolint:errcheck
 	}))
 	defer overpassSrv.Close()
 
@@ -306,5 +306,40 @@ func TestTileSet_ClearFailedAndCache(t *testing.T) {
 	// Clearing again should report false — nothing left to clear.
 	if cleared := ts.ClearCacheAndFailed(tile); cleared {
 		t.Error("expected second clear to report false")
+	}
+}
+
+func TestTileSet_EmptyResultIsNotCachedAndReportedEmpty(t *testing.T) {
+	overpassSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"elements":[]}`)) //nolint:errcheck
+	}))
+	defer overpassSrv.Close()
+
+	ts := newTestTileSet(t, overpassSrv.URL, time.Millisecond)
+	tile := Tile{South: 40.0, West: -75.8, North: 40.1, East: -75.7}
+
+	ts.FetchMissing([]Tile{tile}, false)
+
+	if ts.Cache.Has(tile) {
+		t.Error("empty result must not be cached")
+	}
+	if ts.IsFailed(tile) {
+		t.Error("empty result must not be recorded as failed")
+	}
+	status := ts.Ensure([]Tile{tile}, false)
+	if len(status.Empty) != 1 || len(status.Pending) != 0 {
+		t.Errorf("want 1 empty and 0 pending, got %d empty and %d pending", len(status.Empty), len(status.Pending))
+	}
+}
+
+func TestTileSet_EmptyTileIsRefetchedAfterRecheckInterval(t *testing.T) {
+	ts := newTestTileSet(t, "http://127.0.0.1:0", time.Millisecond)
+	tile := Tile{South: 40.0, West: -75.8, North: 40.1, East: -75.7}
+	ts.emptyTiles.Store(tile, time.Now().Add(-2*emptyTileRecheck))
+
+	status := ts.Ensure([]Tile{tile}, false)
+
+	if len(status.Empty) != 0 || len(status.Pending) != 1 {
+		t.Errorf("want 0 empty and 1 pending, got %d empty and %d pending", len(status.Empty), len(status.Pending))
 	}
 }
