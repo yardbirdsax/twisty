@@ -14,6 +14,14 @@ Upgrades and rollbacks keep the volumes and never re-import: Valhalla writes a
 leaves the PVCs in place. `networkPolicy.enabled` defaults to false; turn it on
 to restrict the two services to Twisty pods.
 
+## Shared routes
+
+`routes.bucket` and `routes.table` (an S3 bucket and a DynamoDB table) turn on the
+Copy link feature; `routes.region` defaults to `us-east-1`. Leave them empty and
+`/api/share` and `/r/<id>` answer 503. The AWS keys are not chart values: add
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the `existingSecret`, and the
+pod reads them as environment variables.
+
 ### Measured Pennsylvania import
 
 Geofabrik extract 336 MB, run in `kind` on an arm64 Docker VM:

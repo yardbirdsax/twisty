@@ -7,6 +7,8 @@ cd "$(dirname "$0")"
 
 kubectl create secret generic twisty-secrets \
   --from-literal=oidc-client-secret=fake \
+  --from-literal=AWS_ACCESS_KEY_ID=fake \
+  --from-literal=AWS_SECRET_ACCESS_KEY=fake \
   --from-literal=oidc-cookie-key="$(head -c 32 /dev/urandom | base64)" \
   --from-literal=oidc-account-key="$(head -c 32 /dev/urandom | base64)" \
   --from-literal=invites.toml=$'epoch = 1\n[[invite]]\nemail = "a@example.com"\n'
