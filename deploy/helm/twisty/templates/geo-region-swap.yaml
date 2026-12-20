@@ -161,10 +161,12 @@ spec:
               chown -R overpass:overpass /db/db-new
               rm /db/staging.osm.bz2
               log "validation: starting"
-              # Refuse to swap in a database with no roads in the extract's area.
-              WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${BOX});out count;" \
+              # Refuse to swap in a database with no roads. Counting every way in the whole
+              # extract takes over a minute, so only look at a small box around its center.
+              CHECK_BOX=$(echo "${BOX}" | awk -F, '{s=($1+$3)/2; w=($2+$4)/2; printf "%.4f,%.4f,%.4f,%.4f", s-0.1, w-0.1, s+0.1, w+0.1}')
+              WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${CHECK_BOX});out count;" \
                 | /app/bin/osm3s_query --db-dir=/db/db-new/ | tr -d '\n ' | sed -n 's/.*"ways":"\([0-9]*\)".*/\1/p')
-              log "validation: ${WAYS:-0} highway ways in ${BOX}"
+              log "validation: ${WAYS:-0} highway ways in ${CHECK_BOX}"
               [ "${WAYS:-0}" -gt 0 ]
               log "build: finished"
           {{- with .Values.geo.regionSwap.resources }}
