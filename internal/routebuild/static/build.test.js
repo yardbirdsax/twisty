@@ -2051,3 +2051,48 @@ test('map uses the canvas renderer so tens of thousands of segments are not SVG 
   loadBuildJS(ctx);
   assert.ok(mapOpts && mapOpts.preferCanvas === true);
 });
+
+// --- share route ---
+
+function shareCtx(response) {
+  var copied = [];
+  var calls = [];
+  var ctx = makeCtx({
+    fetch: function(url, opts) { calls.push({ url: url, opts: opts }); return Promise.resolve(response); },
+    navigator: { clipboard: { writeText: function(t) { copied.push(t); return Promise.resolve(); } } },
+  });
+  var statusEl = { textContent: '', className: '' };
+  ctx.document.getElementById = function(id) {
+    if (id === 'fetch-status') return statusEl;
+    return { textContent: '', className: '', style: {}, addEventListener: function() {}, classList: { add: function() {}, remove: function() {}, contains: function() { return false; } } };
+  };
+  return { ctx: ctx, copied: copied, calls: calls, statusEl: statusEl };
+}
+
+test('shareRoute posts the waypoints and copies the returned link', async function() {
+  var h = shareCtx({ ok: true, status: 200, json: function() { return Promise.resolve({ url: 'https://twisty.example/r/abc' }); } });
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[40, -75], [41, -76]];
+
+  ctx.shareRoute();
+  await flushPromises();
+
+  var call = h.calls.filter(function(c) { return c.url === '/api/share'; })[0];
+  assert.equal(call.opts.method, 'POST');
+  assert.ok(call.opts.headers['X-Twisty-CSRF']);
+  assert.deepEqual(JSON.parse(call.opts.body), { points: [[40, -75], [41, -76]] });
+  assert.deepEqual(h.copied, ['https://twisty.example/r/abc']);
+  assert.equal(h.statusEl.textContent, '✅ Link copied');
+});
+
+test('shareRoute shows the endpoint error and copies nothing', async function() {
+  var h = shareCtx({ ok: false, status: 503, text: function() { return Promise.resolve('sharing is not configured\n'); } });
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[40, -75], [41, -76]];
+
+  ctx.shareRoute();
+  await flushPromises();
+
+  assert.deepEqual(h.copied, []);
+  assert.equal(h.statusEl.textContent, '⚠ Could not copy link: sharing is not configured');
+});

@@ -1200,6 +1200,7 @@ if (hostedMode) {
 if (hostedMode) {
   document.getElementById('link-docs').hidden = false;
   document.getElementById('btn-signout').hidden = false;
+  document.getElementById('btn-share').hidden = false;
 }
 
 function markerColor(index, total) {
@@ -1255,6 +1256,7 @@ function updateStats() {
   var hasRoute = waypoints.length >= 2;
   document.getElementById('btn-gpx').disabled = !hasRoute;
   document.getElementById('btn-kml').disabled = !hasRoute;
+  document.getElementById('btn-share').disabled = !hasRoute;
   document.getElementById('btn-clear').disabled = waypoints.length === 0;
   document.getElementById('btn-save').disabled = waypoints.length === 0;
 }
@@ -1488,6 +1490,37 @@ function signOut() {
   fetch('/auth/logout', { method: 'POST', headers: { 'X-Twisty-CSRF': '1' } })
     .catch(function() {})
     .then(function() { window.location.replace('/'); });
+}
+
+// showShareStatus reports the outcome of a share in the status line and clears it after a few seconds.
+function showShareStatus(text, done) {
+  statusManager.set('share', text, done);
+  setTimeout(function() { statusManager.clear('share'); }, 4000);
+}
+
+// shareRoute sends the waypoints to the share endpoint and copies the returned link.
+function shareRoute() {
+  authFetch('/api/share', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
+    body: JSON.stringify({ points: waypoints })
+  })
+  .then(function(r) {
+    if (!r.ok) {
+      return r.text().then(function(msg) { throw new Error(msg.trim() || 'HTTP ' + r.status); });
+    }
+    return r.json();
+  })
+  .then(function(data) {
+    return navigator.clipboard.writeText(data.url);
+  })
+  .then(function() {
+    showShareStatus('✅ Link copied', true);
+  })
+  .catch(function(err) {
+    if (sessionEnded) return;
+    showShareStatus('⚠ Could not copy link: ' + err.message, false);
+  });
 }
 
 function saveRoute() {
