@@ -18,6 +18,14 @@ import (
 // ErrNotFound is returned by Objects.Get when the key does not exist.
 var ErrNotFound = errors.New("route not found")
 
+// MaxCompressedBytes is a technical safety cap on a stored route body, not a
+// product limit on route size.
+const MaxCompressedBytes = 1 << 20
+
+// ErrTooLarge is returned by Save when the compressed route exceeds
+// MaxCompressedBytes.
+var ErrTooLarge = errors.New("route too large")
+
 // Objects is the object storage the store writes to.
 type Objects interface {
 	// PutIfAbsent writes body under key unless the key already exists, in
@@ -37,7 +45,8 @@ func New(objects Objects) *Store {
 }
 
 // Save compresses the route and writes it under its content hash if it does
-// not already exist. It returns the hash. Coordinates are stored at the
+// not already exist. It returns the hash, or ErrTooLarge if the compressed
+// route exceeds MaxCompressedBytes. Coordinates are stored at the
 // precision defined by routehash.
 func (s *Store) Save(ctx context.Context, points []geo.Coord) (string, error) {
 	hash := routehash.Hash(points)
@@ -48,6 +57,9 @@ func (s *Store) Save(ctx context.Context, points []geo.Coord) (string, error) {
 	}
 	if err := zw.Close(); err != nil {
 		return "", fmt.Errorf("compress route: %w", err)
+	}
+	if buf.Len() > MaxCompressedBytes {
+		return "", fmt.Errorf("%w: %d bytes compressed, limit %d", ErrTooLarge, buf.Len(), MaxCompressedBytes)
 	}
 	if err := s.objects.PutIfAbsent(ctx, hash, buf.Bytes()); err != nil {
 		return "", fmt.Errorf("save route %s: %w", hash, err)
