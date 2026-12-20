@@ -32,7 +32,9 @@ func (o *S3Objects) PutIfAbsent(ctx context.Context, key string, body []byte) er
 		IfNoneMatch: aws.String("*"),
 	})
 	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "PreconditionFailed" {
+	// A concurrent write of the same key is also "already exists": bodies are
+	// content-addressed, so both writers are saving identical bytes.
+	if errors.As(err, &apiErr) && (apiErr.ErrorCode() == "PreconditionFailed" || apiErr.ErrorCode() == "ConditionalRequestConflict") {
 		return nil
 	}
 	return err
