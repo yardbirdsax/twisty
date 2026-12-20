@@ -13,6 +13,10 @@ var legPolylines = [];
 var legs = [];
 var gapLines = []; // dashed warning lines, each { leg: index into legs, layer }
 var scorePollTimer = null;
+// Shows the warning when tiles in the viewport returned no road data.
+function showMissingData(emptyTiles) {
+  document.getElementById('missing-data-warning').hidden = !(emptyTiles > 0);
+}
 var statusManager = createStatusManager(document.getElementById('fetch-status'));
 // hostedMode is true when the page is served behind sign-in. Local
 // `twisty build` has no session and behaves exactly as before.
@@ -899,6 +903,7 @@ function loadVisibleSegments() {
         console.log('[twisty] road-segments response: gen=' + gen + ' features=' + (data.features ? data.features.length : 0) + ' pending=' + data.pending_tiles + ' failed=' + data.failed_tiles);
         mergeFeatures(data.features, gen, mode, layer, seen);
         if (gen !== segmentGeneration) return;
+        showMissingData(data.empty_tiles);
         if (data.pending_tiles > 0) {
           statusManager.set('roads', '⏳ Loading ' + data.pending_tiles + ' tile' + (data.pending_tiles > 1 ? 's' : '') + '...', false);
           roadPollTimer = setTimeout(loadVisibleSegments, 2000);
@@ -919,6 +924,7 @@ function loadVisibleSegments() {
         console.log('[twisty] segments response: gen=' + gen + ' features=' + (data.features ? data.features.length : 0) + ' pending=' + data.pending_tiles + ' failed=' + data.failed_tiles);
         mergeFeatures(data.features, gen, mode, layer, seen);
         if (gen !== segmentGeneration) return;
+        showMissingData(data.empty_tiles);
         if (data.pending_tiles > 0) {
           statusManager.set('roads', '⏳ Loading ' + data.pending_tiles + ' tile' + (data.pending_tiles > 1 ? 's' : '') + '...', false);
           roadPollTimer = setTimeout(loadVisibleSegments, 2000);
