@@ -51,7 +51,7 @@ func TestImportOverpassDB_StreamsXMLAndMarks(t *testing.T) {
 	cache := writeTestCache(t, dataDir, "test/region")
 	dbDir := filepath.Join(dataDir, "db")
 	got := filepath.Join(dataDir, "streamed.xml")
-	stubImportCmd(t, "cat > "+got+" && touch ${PWD}/ignored")
+	stubImportCmd(t, "cat > "+got+"")
 
 	if err := importOverpassDB([]string{cache}, dbDir, 0, nil, os.Stderr); err != nil {
 		t.Fatalf("importOverpassDB: %v", err)
