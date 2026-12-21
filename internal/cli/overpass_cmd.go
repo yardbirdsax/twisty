@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/yardbirdsax/twisty/internal/update"
@@ -30,6 +32,7 @@ func newOverpassStartCmd() *cobra.Command {
 		port       int
 		dataDir    string
 		cpuprofile string
+		flushSize  int
 	)
 	cmd := &cobra.Command{
 		Use:           "start",
@@ -38,7 +41,10 @@ func newOverpassStartCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return update.RunOverpassStart(regions, port, dataDir, cpuprofile, cmd.ErrOrStderr())
+			if cmd.Flags().Changed("flush-size") && flushSize <= 0 {
+				return fmt.Errorf("--flush-size must be a positive integer, got %d", flushSize)
+			}
+			return update.RunOverpassStart(regions, port, dataDir, cpuprofile, flushSize, cmd.ErrOrStderr())
 		},
 	}
 	f := cmd.Flags()
@@ -46,6 +52,7 @@ func newOverpassStartCmd() *cobra.Command {
 	f.IntVar(&port, "port", update.DefaultOverpassPort, "Port to expose the Overpass API on")
 	f.StringVar(&dataDir, "data-dir", "", "Directory for Overpass data files")
 	f.StringVar(&cpuprofile, "cpuprofile", "", "Write CPU profile to this path (scoped to PBF conversion)")
+	f.IntVar(&flushSize, "flush-size", 0, "Overpass import flush size; lower uses less memory but imports slower (default: Overpass default)")
 	return cmd
 }
 

@@ -145,6 +145,7 @@ twisty overpass start --regions <region>[,<region>...] [flags]
 |------|---------|-------------|
 | `--port int` | `8080` | Host port to expose the Overpass API on |
 | `--data-dir string` | `~/.twisty/overpass` | Directory for downloaded PBF files and the Overpass database |
+| `--flush-size int` | Overpass default | Overpass import flush size, passed to the container as `OVERPASS_FLUSH_SIZE`. Lower values use less memory but make the import slower. Must be positive. |
 
 Once the container is ready the endpoint is printed:
 
