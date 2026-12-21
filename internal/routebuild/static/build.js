@@ -1414,9 +1414,11 @@ function requestViewportScore() {
   pollViewportScore(payload);
 }
 
-function showToast(msg) {
+// showToast shows msg for a few seconds; centered=true shows a green toast in the middle of the screen.
+function showToast(msg, centered) {
   var el = document.getElementById('toast');
   el.textContent = msg;
+  el.className = centered ? 'centered' : '';
   el.style.display = 'block';
   setTimeout(function() { el.style.display = 'none'; }, 4000);
 }
@@ -1544,6 +1546,7 @@ function shareRoute() {
   })
   .then(function() {
     showShareStatus('✅ Link copied', true);
+    showToast('Link copied to clipboard', true);
   })
   .catch(function(err) {
     if (sessionEnded) return;

@@ -2062,11 +2062,13 @@ function shareCtx(response) {
     navigator: { clipboard: { writeText: function(t) { copied.push(t); return Promise.resolve(); } } },
   });
   var statusEl = { textContent: '', className: '' };
+  var toastEl = { textContent: '', className: '', style: {} };
   ctx.document.getElementById = function(id) {
     if (id === 'fetch-status') return statusEl;
+    if (id === 'toast') return toastEl;
     return { textContent: '', className: '', style: {}, addEventListener: function() {}, classList: { add: function() {}, remove: function() {}, contains: function() { return false; } } };
   };
-  return { ctx: ctx, copied: copied, calls: calls, statusEl: statusEl };
+  return { ctx: ctx, copied: copied, calls: calls, statusEl: statusEl, toastEl: toastEl };
 }
 
 test('shareRoute posts the waypoints and copies the returned link', async function() {
@@ -2083,6 +2085,9 @@ test('shareRoute posts the waypoints and copies the returned link', async functi
   assert.deepEqual(JSON.parse(call.opts.body), { points: [[40, -75], [41, -76]] });
   assert.deepEqual(h.copied, ['https://twisty.example/r/abc']);
   assert.equal(h.statusEl.textContent, '✅ Link copied');
+  assert.equal(h.toastEl.textContent, 'Link copied to clipboard');
+  assert.equal(h.toastEl.className, 'centered');
+  assert.equal(h.toastEl.style.display, 'block');
 });
 
 test('shareRoute shows the endpoint error and copies nothing', async function() {
