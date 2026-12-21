@@ -89,9 +89,10 @@ func TestCPUProfile_WrittenDuringConversion(t *testing.T) {
 	region := "test/region"
 	dataDir := setupTestDataDir(t, region)
 	profilePath := filepath.Join(dataDir, "cpu.prof")
+	stubImportCmd(t, "cat >/dev/null")
 
 	var stderr bytes.Buffer
-	err := convertRegionsWithProfile([]string{region}, dataDir, filepath.Join(dataDir, "pbf"), profilePath, &stderr)
+	err := importRegionsWithProfile([]string{region}, dataDir, filepath.Join(dataDir, "pbf"), profilePath, 0, &stderr)
 	if err != nil {
 		t.Fatalf("convertRegionsWithProfile returned unexpected error: %v", err)
 	}
@@ -115,9 +116,10 @@ func TestCPUProfile_NotCreatedWhenOmitted(t *testing.T) {
 	region := "test/region"
 	dataDir := setupTestDataDir(t, region)
 	profilePath := filepath.Join(dataDir, "cpu.prof")
+	stubImportCmd(t, "cat >/dev/null")
 
 	var stderr bytes.Buffer
-	_ = convertRegionsWithProfile([]string{region}, dataDir, filepath.Join(dataDir, "pbf"), "", &stderr)
+	_ = importRegionsWithProfile([]string{region}, dataDir, filepath.Join(dataDir, "pbf"), "", 0, &stderr)
 
 	// Verify no profile file was created.
 	if _, err := os.Stat(profilePath); !os.IsNotExist(err) {
@@ -143,7 +145,7 @@ func TestCPUProfile_FlushedOnConversionError(t *testing.T) {
 	profilePath := filepath.Join(dir, "cpu.prof")
 
 	var stderr bytes.Buffer
-	err := convertRegionsWithProfile([]string{region}, dir, filepath.Join(dir, "pbf"), profilePath, &stderr)
+	err := importRegionsWithProfile([]string{region}, dir, filepath.Join(dir, "pbf"), profilePath, 0, &stderr)
 	if err == nil {
 		t.Fatal("expected conversion error but got nil")
 	}

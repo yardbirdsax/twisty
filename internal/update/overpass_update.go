@@ -82,6 +82,13 @@ func overpassNeedsConversion(dataDir string) bool {
 	return true
 }
 
+// overpassImported reports whether a completed import is recorded for the
+// database `start` serves.
+func overpassImported(dataDir string) bool {
+	_, err := os.Stat(filepath.Join(dataDir, "db", overpassImportedMarker))
+	return err == nil
+}
+
 func markOverpassImported(dbDir string) error {
 	return os.WriteFile(filepath.Join(dbDir, overpassImportedMarker), nil, 0o644)
 }

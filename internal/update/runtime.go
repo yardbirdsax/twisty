@@ -28,6 +28,10 @@ type ContainerSpec struct {
 	Restart string   // docker restart policy, e.g. "unless-stopped"; empty for none
 	Env     []string // KEY=VALUE environment variables
 	Command []string
+	// Entrypoint overrides the image's entrypoint when non-empty.
+	Entrypoint string
+	// Stdin keeps stdin open (-i) so a one-shot container can read a stream.
+	Stdin bool
 }
 
 // dockerRunArgs renders the spec as `docker run` arguments: a detached named
@@ -38,6 +42,12 @@ func (s ContainerSpec) dockerRunArgs(detached bool) []string {
 		args = append(args, "-d")
 	} else {
 		args = append(args, "--rm")
+	}
+	if s.Stdin {
+		args = append(args, "-i")
+	}
+	if s.Entrypoint != "" {
+		args = append(args, "--entrypoint", s.Entrypoint)
 	}
 	if s.Name != "" {
 		args = append(args, "--name", s.Name)
