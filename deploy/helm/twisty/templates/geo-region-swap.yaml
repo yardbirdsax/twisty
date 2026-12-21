@@ -104,6 +104,11 @@ spec:
           command: ["bash", "-ec"]
           args:
             - |
+              # A chart bump starts a new Job while a slow build is still running;
+              # two builds on one volume delete each other's files. Fail the new
+              # one (not exit 0: the swap container would move a half-built db-new).
+              exec 9> /db/.region-swap.lock
+              flock -n 9 || { echo "another region swap is building on this volume"; exit 1; }
               rm -rf /db/db-new
               if [ ! -f /db/init_done ]; then
                 echo "no data yet; the first start imports ${REGIONS_SHA}"
@@ -148,18 +153,21 @@ spec:
               BOX=$(echo "${BOX_LINE}" | tr -d '()' | awk -F, 'NR==1 && NF==4{print $2","$1","$4","$3}')
               [ -n "${BOX}" ] || { echo "no bounding box in the extract header or data"; exit 1; }
               log "bounding box: ${BOX}"
-              log "convert: starting"
-              osmium cat -o /db/staging.osm.bz2 /db/merged.osm.pbf
-              rm /db/merged.osm.pbf
-              log "convert: finished"
-              VERSION=$(osmium fileinfo -e -g data.timestamp.last /db/staging.osm.bz2)
+              VERSION=$(osmium fileinfo -e -g data.timestamp.last /db/merged.osm.pbf)
               log "import: starting version ${VERSION}"
-              /app/bin/init_osm3s.sh /db/staging.osm.bz2 /db/db-new /app "" \
-                "--version=${VERSION} --compression-method=no --map-compression-method=no --flush-size=${FLUSH_SIZE}"
+              # init_osm3s.sh only takes a .bz2 file, and compressing the extract
+              # takes about 3 hours. Stream the XML straight into update_database,
+              # which is all that script does. pipefail fails the build if osmium dies.
+              mkdir -p /db/db-new
+              set -o pipefail
+              osmium cat -f osm -o - /db/merged.osm.pbf \
+                | /app/bin/update_database --db-dir=/db/db-new/ \
+                  --version=${VERSION} --compression-method=no --map-compression-method=no --flush-size=${FLUSH_SIZE}
+              set +o pipefail
+              rm /db/merged.osm.pbf
               log "import: finished"
               cp -r /app/etc/rules /db/db-new/
               chown -R overpass:overpass /db/db-new
-              rm /db/staging.osm.bz2
               log "validation: starting"
               # Refuse to swap in a database with no roads. Counting every way in the whole
               # extract takes over a minute, so only look at a small box around its center.
