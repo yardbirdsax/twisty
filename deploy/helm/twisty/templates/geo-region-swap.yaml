@@ -104,6 +104,11 @@ spec:
           command: ["bash", "-ec"]
           args:
             - |
+              # A chart bump starts a new Job while a slow build is still running;
+              # two builds on one volume delete each other's files. Fail the new
+              # one (not exit 0: the swap container would move a half-built db-new).
+              exec 9> /db/.region-swap.lock
+              flock -n 9 || { echo "another region swap is building on this volume"; exit 1; }
               rm -rf /db/db-new
               if [ ! -f /db/init_done ]; then
                 echo "no data yet; the first start imports ${REGIONS_SHA}"
