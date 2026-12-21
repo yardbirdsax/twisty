@@ -48,17 +48,31 @@ func regionCachePaths(dataDir, pbfDir, region string) (pbfPath, cachePath, metaP
 	return pbfPath, cachePath, cachePath + ".meta.json"
 }
 
-// convertRegionsIncremental checks per-region cache validity, converts only
-// stale regions, and merges all cached regions through the parallel BZ2 writer
-// into the final merged.osm.bz2.
+// convertRegionsIncremental converts the stale regions, then merges all cached
+// regions through the parallel BZ2 writer into the final merged.osm.bz2.
 func convertRegionsIncremental(allRegions []string, dataDir, pbfDir string, progress osmconv.ConvertProgress, stderr io.Writer) error {
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+	cachePaths, err := convertStaleRegions(allRegions, dataDir, pbfDir, progress, stderr)
+	if err != nil {
+		return err
+	}
+	mergedBZ2 := filepath.Join(dataDir, "merged.osm.bz2")
+	fmt.Fprintf(stderr, "Merging %d region cache(s) into %s...\n", len(cachePaths), mergedBZ2)
+	return mergeRegionCachesToBZ2(cachePaths, mergedBZ2, progress)
+}
+
+// convertStaleRegions checks per-region cache validity, converts only stale
+// regions, and returns the cache paths in region order.
+func convertStaleRegions(allRegions []string, dataDir, pbfDir string, progress osmconv.ConvertProgress, stderr io.Writer) ([]string, error) {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
 	cacheDir := filepath.Join(dataDir, "cache")
 
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return fmt.Errorf("creating cache dir: %w", err)
+		return nil, fmt.Errorf("creating cache dir: %w", err)
 	}
 
 	// Convert stale regions through a bounded pool: each region's PBF decode
@@ -107,12 +121,12 @@ func convertRegionsIncremental(allRegions []string, dataDir, pbfDir string, prog
 	}
 	wg.Wait()
 	if firstErr != nil {
-		return firstErr
+		return nil, firstErr
 	}
 
 	// Clean up orphan cache files.
 	if err := cleanOrphanCacheFiles(cacheDir, allRegions, stderr); err != nil {
-		return fmt.Errorf("cleaning orphan cache files: %w", err)
+		return nil, fmt.Errorf("cleaning orphan cache files: %w", err)
 	}
 
 	// Build list of cache paths in region order.
@@ -121,9 +135,7 @@ func convertRegionsIncremental(allRegions []string, dataDir, pbfDir string, prog
 		cachePaths[i] = filepath.Join(cacheDir, cacheFilename(region))
 	}
 
-	mergedBZ2 := filepath.Join(dataDir, "merged.osm.bz2")
-	fmt.Fprintf(stderr, "Merging %d region cache(s) into %s...\n", len(cachePaths), mergedBZ2)
-	return mergeRegionCachesToBZ2(cachePaths, mergedBZ2, progress)
+	return cachePaths, nil
 }
 
 // cleanOrphanCacheFiles deletes .osm.gz files (and their .meta.json sidecars)
@@ -165,9 +177,32 @@ func cleanOrphanCacheFiles(cacheDir string, activeRegions []string, stderr io.Wr
 	return nil
 }
 
-// mergeRegionCachesToBZ2 reads each gzip XML cache and merges them into a
-// single bzip2-compressed OSM XML file using the parallel BZ2 writer.
+// mergeRegionCachesToBZ2 merges the region caches into a single
+// bzip2-compressed OSM XML file using the parallel BZ2 writer.
 func mergeRegionCachesToBZ2(cachePaths []string, bz2Path string, progress osmconv.ConvertProgress) error {
+	outFile, err := os.Create(bz2Path)
+	if err != nil {
+		return fmt.Errorf("creating %s: %w", bz2Path, err)
+	}
+	defer outFile.Close()
+
+	bz2w, err := osmconv.NewParallelBZ2Writer(outFile, 0)
+	if err != nil {
+		return fmt.Errorf("creating parallel bzip2 writer: %w", err)
+	}
+	if err := mergeRegionCachesToXML(cachePaths, bz2w, progress); err != nil {
+		bz2w.Close()
+		return err
+	}
+	if err := bz2w.Close(); err != nil {
+		return fmt.Errorf("closing bzip2 writer: %w", err)
+	}
+	return outFile.Close()
+}
+
+// mergeRegionCachesToXML reads each gzip XML cache and writes them merged as
+// one OSM XML document to w.
+func mergeRegionCachesToXML(cachePaths []string, w io.Writer, progress osmconv.ConvertProgress) error {
 	if progress == nil {
 		progress = osmconv.NoopConvertProgress{}
 	}
@@ -204,30 +239,9 @@ func mergeRegionCachesToBZ2(cachePaths []string, bz2Path string, progress osmcon
 		}
 	}()
 
-	outFile, err := os.Create(bz2Path)
-	if err != nil {
-		return fmt.Errorf("creating %s: %w", bz2Path, err)
-	}
-	defer outFile.Close()
-
-	bz2w, err := osmconv.NewParallelBZ2Writer(outFile, 0)
-	if err != nil {
-		return fmt.Errorf("creating parallel bzip2 writer: %w", err)
-	}
-
-	xmlw := osmconv.NewXMLWriter(bz2w)
-
-	if err := osmconv.Convert(osmconv.ConvertOptions{
+	return osmconv.Convert(osmconv.ConvertOptions{
 		Scanners: scanners,
-		Writer:   xmlw,
+		Writer:   osmconv.NewXMLWriter(w),
 		Progress: progress,
-	}); err != nil {
-		bz2w.Close()
-		return err
-	}
-
-	if err := bz2w.Close(); err != nil {
-		return fmt.Errorf("closing bzip2 writer: %w", err)
-	}
-	return outFile.Close()
+	})
 }

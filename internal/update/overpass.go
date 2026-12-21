@@ -27,10 +27,11 @@ const (
 	DefaultOverpassPort   = 8080
 )
 
-// convertRegionsWithProfile runs convertRegionsIncremental with optional CPU
-// profiling. If cpuprofile is non-empty, profiling starts before conversion and
-// the profile is flushed to that path on return (even on error).
-func convertRegionsWithProfile(allRegions []string, dataDir, pbfDir, cpuprofile string, stderr io.Writer) error {
+// importRegionsWithProfile converts the stale regions and streams them into
+// the database, with optional CPU profiling. If cpuprofile is non-empty,
+// profiling starts before conversion and the profile is flushed to that path on
+// return (even on error).
+func importRegionsWithProfile(allRegions []string, dataDir, pbfDir, cpuprofile string, flushSize int, stderr io.Writer) error {
 	if cpuprofile != "" {
 		profFile, err := os.Create(cpuprofile)
 		if err != nil {
@@ -46,7 +47,12 @@ func convertRegionsWithProfile(allRegions []string, dataDir, pbfDir, cpuprofile 
 			fmt.Fprintf(stderr, "CPU profile written to %s\n", cpuprofile)
 		}()
 	}
-	return convertRegionsIncremental(allRegions, dataDir, pbfDir, progress.NewConvertProgress(os.Stderr), stderr)
+	p := progress.NewConvertProgress(os.Stderr)
+	cachePaths, err := convertStaleRegions(allRegions, dataDir, pbfDir, p, stderr)
+	if err != nil {
+		return err
+	}
+	return importOverpassDB(cachePaths, filepath.Join(dataDir, "db"), flushSize, p, stderr)
 }
 
 func RunOverpassStart(regions string, port int, dataDir string, cpuprofile string, flushSize int, stderr io.Writer) error {
@@ -69,7 +75,6 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 
 	pbfDir := resolvePBFDir("")
 	dbDir := filepath.Join(dataDir, "db")
-	mergedBZ2 := filepath.Join(dataDir, "merged.osm.bz2")
 	stampFile := filepath.Join(dataDir, ".regions")
 
 	// Create data directories.
@@ -109,9 +114,6 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 		if err := os.MkdirAll(dbDir, 0o755); err != nil {
 			return fmt.Errorf("recreating db dir: %w", err)
 		}
-		if err := os.Remove(mergedBZ2); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("removing merged BZ2: %w", err)
-		}
 	}
 
 	// Collect URLs and dest paths for missing PBF files, then download in parallel.
@@ -136,17 +138,14 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 		downloadProgress.Done()
 	}
 
-	// Convert PBF files to per-region caches and merge into BZ2.
-	// The archive is only needed until the import completes; once it has, a
-	// removed archive is not a reason to convert again.
-	if overpassNeedsConversion(dataDir) {
-		if err := convertRegionsWithProfile(allRegions, dataDir, pbfDir, cpuprofile, stderr); err != nil {
-			return fmt.Errorf("converting regions: %w", err)
+	// Convert PBF files to per-region caches and stream them into Overpass.
+	// Nothing is written but the database: no merged archive is built.
+	if !overpassImported(dataDir) {
+		if err := importRegionsWithProfile(allRegions, dataDir, pbfDir, cpuprofile, flushSize, stderr); err != nil {
+			return fmt.Errorf("importing regions: %w", err)
 		}
-	} else if _, err := os.Stat(mergedBZ2); err == nil {
-		fmt.Fprintf(stderr, "BZ2 already exists: %s\n", mergedBZ2)
 	} else {
-		fmt.Fprintf(stderr, "Import already completed; merged archive not needed.\n")
+		fmt.Fprintf(stderr, "Import already completed; skipping.\n")
 	}
 
 	// Write stamp file.
@@ -173,15 +172,8 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 	if err != nil {
 		return fmt.Errorf("resolving data dir: %w", err)
 	}
-	absMergedBZ2, err := filepath.Abs(mergedBZ2)
-	if err != nil {
-		return fmt.Errorf("resolving merged BZ2 path: %w", err)
-	}
-	if _, statErr := os.Stat(mergedBZ2); statErr != nil {
-		absMergedBZ2 = "" // imported database, archive removed: nothing to mount
-	}
 
-	runArgs := overpassContainerSpec(overpassContainerName, port, absDataDir+"/db", absMergedBZ2).withFlushSize(flushSize).dockerRunArgs(true)
+	runArgs := overpassContainerSpec(overpassContainerName, port, absDataDir+"/db", "").withFlushSize(flushSize).dockerRunArgs(true)
 	out, err := dockerCmd(runArgs...)
 	if err != nil {
 		return fmt.Errorf("starting overpass container: %v\n%s", err, out)
@@ -215,9 +207,6 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 		return fmt.Errorf("overpass API failed to become ready: %w", err)
 	}
 
-	if err := markOverpassImported(filepath.Join(dataDir, "db")); err != nil {
-		fmt.Fprintf(stderr, "warning: could not record completed import: %v\n", err)
-	}
 	fmt.Fprintf(stderr, "\nOverpass API is ready: %s\n", endpoint)
 	return nil
 }

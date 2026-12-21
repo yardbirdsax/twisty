@@ -127,7 +127,9 @@ The local instance is backed by OSM data downloaded from [Geofabrik](https://dow
 
 ### twisty overpass start
 
-Downloads PBF data for the specified regions, converts it to the OSM XML format required by Overpass, and starts the container.
+Downloads PBF data for the specified regions, converts each to a cached OSM XML file, streams the merged XML straight into Overpass's `update_database` in a one-shot container, and starts the serving container on the finished database. No compressed archive is built. The merge happens inside `twisty`, so `osmium` is not required on the host or in the image; only Docker is.
+
+The import goes into `<data-dir>/db.importing` and replaces `<data-dir>/db` only when it succeeds. If either the merge or `update_database` fails, the command fails and the existing database is left untouched and not marked as imported. Re-running `start` with unchanged regions skips the import; adding regions re-imports with the full set.
 
 ```
 twisty overpass start --regions <region>[,<region>...] [flags]
@@ -145,7 +147,7 @@ twisty overpass start --regions <region>[,<region>...] [flags]
 |------|---------|-------------|
 | `--port int` | `8080` | Host port to expose the Overpass API on |
 | `--data-dir string` | `~/.twisty/overpass` | Directory for downloaded PBF files and the Overpass database |
-| `--flush-size int` | Overpass default | Overpass import flush size, passed to the container as `OVERPASS_FLUSH_SIZE`. Lower values use less memory but make the import slower. Must be positive. |
+| `--flush-size int` | Overpass default | Overpass import flush size, passed to `update_database` as `--flush-size` and to the container as `OVERPASS_FLUSH_SIZE`. Lower values use less memory but make the import slower. Must be positive. |
 
 Once the container is ready the endpoint is printed:
 
