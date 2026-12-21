@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -560,5 +561,24 @@ func TestValhallaOnlyUpdate_LeavesDerivedCachesUntouched(t *testing.T) {
 	}
 	if strings.Contains(v.Detail, "cache") {
 		t.Errorf("valhalla detail mentions caches: %q", v.Detail)
+	}
+}
+
+func TestOverpassContainerSpec_FlushSize(t *testing.T) {
+	base := overpassContainerSpec(overpassContainerName, 8080, "/d/db", "")
+
+	if slices.ContainsFunc(base.Env, func(e string) bool { return strings.HasPrefix(e, "OVERPASS_FLUSH_SIZE=") }) {
+		t.Errorf("flush size unset: env must not contain OVERPASS_FLUSH_SIZE, got %v", base.Env)
+	}
+	if got := base.withFlushSize(0); !slices.Equal(got.Env, base.Env) {
+		t.Errorf("withFlushSize(0) changed env: %v", got.Env)
+	}
+
+	got := base.withFlushSize(2)
+	if !slices.Contains(got.Env, "OVERPASS_FLUSH_SIZE=2") {
+		t.Errorf("env missing OVERPASS_FLUSH_SIZE=2, got %v", got.Env)
+	}
+	if len(base.Env) != len(got.Env)-1 {
+		t.Errorf("withFlushSize mutated the original spec env: %v", base.Env)
 	}
 }

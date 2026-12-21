@@ -49,7 +49,7 @@ func convertRegionsWithProfile(allRegions []string, dataDir, pbfDir, cpuprofile 
 	return convertRegionsIncremental(allRegions, dataDir, pbfDir, progress.NewConvertProgress(os.Stderr), stderr)
 }
 
-func RunOverpassStart(regions string, port int, dataDir string, cpuprofile string, stderr io.Writer) error {
+func RunOverpassStart(regions string, port int, dataDir string, cpuprofile string, flushSize int, stderr io.Writer) error {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
@@ -181,7 +181,7 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 		absMergedBZ2 = "" // imported database, archive removed: nothing to mount
 	}
 
-	runArgs := overpassContainerSpec(overpassContainerName, port, absDataDir+"/db", absMergedBZ2).dockerRunArgs(true)
+	runArgs := overpassContainerSpec(overpassContainerName, port, absDataDir+"/db", absMergedBZ2).withFlushSize(flushSize).dockerRunArgs(true)
 	out, err := dockerCmd(runArgs...)
 	if err != nil {
 		return fmt.Errorf("starting overpass container: %v\n%s", err, out)
@@ -224,8 +224,9 @@ func RunOverpassStart(regions string, port int, dataDir string, cpuprofile strin
 
 // overpassDockerRunArgs builds the arguments for `docker run` to start the
 // Overpass API container. Extracted for testability.
-func overpassDockerRunArgs(port int, absDBDir, absMergedBZ2 string) []string {
-	return []string{
+// A flushSize of 0 omits OVERPASS_FLUSH_SIZE.
+func overpassDockerRunArgs(port int, absDBDir, absMergedBZ2 string, flushSize int) []string {
+	args := []string{
 		"run", "-d",
 		"--name", overpassContainerName,
 		"--restart", "unless-stopped",
@@ -237,8 +238,11 @@ func overpassDockerRunArgs(port int, absDBDir, absMergedBZ2 string) []string {
 		"-e", "OVERPASS_USE_AREAS=false",
 		"-e", "OVERPASS_META=no",
 		"-e", "OVERPASS_COMPRESSION=no",
-		overpassImage,
 	}
+	if flushSize > 0 {
+		args = append(args, "-e", fmt.Sprintf("OVERPASS_FLUSH_SIZE=%d", flushSize))
+	}
+	return append(args, overpassImage)
 }
 
 // probeOverpass sends a lightweight query to the Overpass API endpoint and

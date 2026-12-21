@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestOverpassImageBuildArgs(t *testing.T) {
 }
 
 func TestOverpassDockerRunArgs(t *testing.T) {
-	args := overpassDockerRunArgs(8080, "/abs/data/db", "/abs/data/merged.osm.bz2")
+	args := overpassDockerRunArgs(8080, "/abs/data/db", "/abs/data/merged.osm.bz2", 0)
 
 	// Verify the BZ2 file is mounted at /data/planet.osm.bz2 (not /db/, which is a separate mount).
 	if !slices.Contains(args, "/abs/data/merged.osm.bz2:/data/planet.osm.bz2:ro") {
@@ -374,7 +375,7 @@ func TestRunOverpassStart_NoRegions_WithStampFile_UsesStampFileRegions(t *testin
 
 	// No --regions flag; function should use stamp file regions and proceed past
 	// the old "required" guard. It will fail at Docker, but NOT at the guard.
-	err := RunOverpassStart("", 8080, dataDir, "", nil)
+	err := RunOverpassStart("", 8080, dataDir, "", 0, nil)
 	if err != nil && err.Error() == "-regions is required" {
 		t.Errorf("got old 'required' error; want function to proceed using stamp file regions")
 	}
@@ -385,12 +386,27 @@ func TestRunOverpassStart_NoRegions_WithStampFile_UsesStampFileRegions(t *testin
 func TestRunOverpassStart_NoRegions_NoStampFile_ReturnsNoCachedRegionsError(t *testing.T) {
 	dataDir := t.TempDir()
 
-	err := RunOverpassStart("", 8080, dataDir, "", nil)
+	err := RunOverpassStart("", 8080, dataDir, "", 0, nil)
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
 	want := "no regions specified and no cached regions found; use --regions to specify regions"
 	if err.Error() != want {
 		t.Errorf("got error %q, want %q", err.Error(), want)
+	}
+}
+
+func TestOverpassDockerRunArgs_FlushSize(t *testing.T) {
+	without := overpassDockerRunArgs(8080, "/abs/db", "/abs/m.bz2", 0)
+	with := overpassDockerRunArgs(8080, "/abs/db", "/abs/m.bz2", 3)
+
+	if slices.Contains(without, "OVERPASS_FLUSH_SIZE=3") || slices.ContainsFunc(without, func(a string) bool { return strings.HasPrefix(a, "OVERPASS_FLUSH_SIZE=") }) {
+		t.Errorf("flush size 0: args must not set OVERPASS_FLUSH_SIZE\ngot: %v", without)
+	}
+	if !slices.Contains(with, "OVERPASS_FLUSH_SIZE=3") {
+		t.Errorf("args missing OVERPASS_FLUSH_SIZE=3\ngot: %v", with)
+	}
+	if with[len(with)-1] != overpassImage {
+		t.Errorf("image must remain the last arg\ngot: %v", with)
 	}
 }

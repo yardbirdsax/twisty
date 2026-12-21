@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,16 @@ func overpassContainerSpec(name string, port int, absDBDir, absMergedBZ2 string)
 		"OVERPASS_COMPRESSION=no",
 	)
 	return spec
+}
+
+// withFlushSize returns a copy of the spec that sets Overpass's import flush
+// size (lower = less memory, slower import). A flushSize of 0 leaves the spec
+// unchanged.
+func (s ContainerSpec) withFlushSize(flushSize int) ContainerSpec {
+	if flushSize > 0 {
+		s.Env = append(slices.Clone(s.Env), "OVERPASS_FLUSH_SIZE="+strconv.Itoa(flushSize))
+	}
+	return s
 }
 
 // overpassReadyURL is a lightweight GET query that answers 200 once the
