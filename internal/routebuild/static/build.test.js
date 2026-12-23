@@ -2219,3 +2219,62 @@ test('buildGoogleMapsUrl returns null for fewer than 2 stops', function() {
   assert.equal(ctx.buildGoogleMapsUrl([]), null);
   assert.equal(ctx.buildGoogleMapsUrl([[1, 2]]), null);
 });
+
+// --- Open in Google Maps ---
+
+function gmapsHarness() {
+  var h = exportHarness(function() { return new Promise(function() {}); });
+  h.opened = [];
+  h.els = {};
+  h.ctx.document.getElementById = function(id) {
+    if (!h.els[id]) h.els[id] = { textContent: '', className: '', style: {}, disabled: false, classList: { add: function() {}, remove: function() {}, contains: function() { return false; } }, appendChild: function() {}, querySelector: function() { return null; }, querySelectorAll: function() { return []; }, addEventListener: function() {} };
+    return h.els[id];
+  };
+  h.ctx.window.open = function(url, target, features) { h.opened.push({ url: url, target: target, features: features }); };
+  return h;
+}
+
+test('Open in Google Maps button is disabled below 2 waypoints and enabled at 2', function() {
+  var h = gmapsHarness();
+  h.ctx.waypoints.push(PA);
+  h.ctx.updateStats();
+  assert.equal(h.els['btn-gmaps'].disabled, true);
+  h.ctx.waypoints.push(PB);
+  h.ctx.updateStats();
+  assert.equal(h.els['btn-gmaps'].disabled, false);
+});
+
+test('Open in Google Maps refuses while a leg is still routing', function() {
+  var h = gmapsHarness();
+  h.ctx.waypoints.push(PA, PB, PC);
+  h.ctx.legs = [routedLeg(PA, PB)];
+  h.ctx.reroute();
+  h.ctx.openInGoogleMaps();
+  assert.equal(h.opened.length, 0);
+  assert.equal(h.toasts.length, 1);
+  assert.match(h.toasts[0], /leg 2/);
+  assert.match(h.toasts[0], /still routing/);
+});
+
+test('Open in Google Maps opens the built URL in a new noopener tab', function() {
+  var h = gmapsHarness();
+  h.ctx.waypoints.push(PA, PB, PC);
+  h.ctx.legs = [routedLeg(PA, PB), routedLeg(PB, PC)];
+  h.ctx.openInGoogleMaps();
+  assert.equal(h.opened.length, 1);
+  assert.equal(h.opened[0].url, h.ctx.buildGoogleMapsUrl(h.ctx.waypoints).url);
+  assert.equal(h.opened[0].target, '_blank');
+  assert.equal(h.opened[0].features, 'noopener');
+  assert.deepEqual(h.toasts, []);
+});
+
+test('Open in Google Maps toasts when waypoints are dropped to fit the limit', function() {
+  var h = gmapsHarness();
+  for (var i = 0; i < 15; i++) h.ctx.waypoints.push([40 + i / 100, -75]);
+  h.ctx.legs = [];
+  for (var k = 0; k < 14; k++) h.ctx.legs.push(routedLeg(h.ctx.waypoints[k], h.ctx.waypoints[k + 1]));
+  h.ctx.openInGoogleMaps();
+  assert.equal(h.opened.length, 1);
+  assert.equal(h.toasts.length, 1);
+  assert.match(h.toasts[0], /11 of 15 used/);
+});
