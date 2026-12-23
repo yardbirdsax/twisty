@@ -72,7 +72,7 @@ twisty build --address <address> [flags]
 twisty build --address "Asheville, NC" --port 8080
 ```
 
-Then open `http://localhost:8080` in your browser. Click the map to add waypoints; each leg is routed via Valhalla and scored for curvature. Export the finished route as GPX or KML using the buttons in the UI.
+Then open `http://localhost:8080` in your browser. Click the map to add waypoints; each leg is routed via Valhalla and scored for curvature. Export the finished route as GPX or KML, or open it in Google Maps (limited to 11 stops: origin, destination and 9 in between), using the buttons in the UI.
 
 ### How it works
 

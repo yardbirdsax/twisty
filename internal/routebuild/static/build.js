@@ -1296,6 +1296,7 @@ function updateStats() {
   var hasRoute = waypoints.length >= 2;
   document.getElementById('btn-gpx').disabled = !hasRoute;
   document.getElementById('btn-kml').disabled = !hasRoute;
+  document.getElementById('btn-gmaps').disabled = !hasRoute;
   document.getElementById('btn-share').disabled = !hasRoute;
   document.getElementById('btn-clear').disabled = waypoints.length === 0;
   document.getElementById('btn-save').disabled = waypoints.length === 0;
@@ -1683,19 +1684,36 @@ function buildGoogleMapsUrl(wps) {
   return { url: url, used: kept.length + 2, total: wps.length };
 }
 
-function exportRoute(format) {
-  // Never export a truncated route: refuse while any Leg is missing and say
-  // which one and why.
+// Returns true when every Leg is routed. Otherwise shows a toast naming the
+// first missing Leg and why, and returns false. action is 'export' or 'open'.
+function allLegsRouted(action) {
   var missing = -1;
   for (var k = 0; k + 1 < waypoints.length; k++) {
     if (!legs[k]) { missing = k; break; }
   }
-  if (missing >= 0) {
-    showToast(legStatus(missing) === 'failed'
-      ? 'Cannot export: leg ' + (missing + 1) + ' failed to route'
-      : 'Cannot export: leg ' + (missing + 1) + ' is still routing');
-    return;
+  if (missing < 0) return true;
+  var prefix = action === 'open' ? 'Cannot open in Google Maps: leg ' : 'Cannot export: leg ';
+  showToast(legStatus(missing) === 'failed'
+    ? prefix + (missing + 1) + ' failed to route'
+    : prefix + (missing + 1) + ' is still routing');
+  return false;
+}
+
+function openInGoogleMaps() {
+  if (!allLegsRouted('open')) return;
+  var result = buildGoogleMapsUrl(waypoints);
+  if (!result) return;
+  window.open(result.url, '_blank', 'noopener');
+  if (result.used < result.total) {
+    showToast('Google Maps supports ' + (MAX_GOOGLE_MAPS_INTERMEDIATES + 2) + ' stops; ' +
+      result.used + ' of ' + result.total + ' used. Route may differ.');
   }
+}
+
+function exportRoute(format) {
+  // Never export a truncated route: refuse while any Leg is missing and say
+  // which one and why.
+  if (!allLegsRouted('export')) return;
   var exportLegs = legs.map(function(leg) {
     return { points: leg.points };
   });

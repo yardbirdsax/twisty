@@ -16,6 +16,7 @@ bindControl('waypoints-header', 'click', function() { toggleWaypointsPanel(); })
 document.getElementById('waypoints-add').onclick = startAddWaypoint;
 bindControl('btn-gpx', 'click', function() { exportRoute('gpx'); });
 bindControl('btn-kml', 'click', function() { exportRoute('kml'); });
+bindControl('btn-gmaps', 'click', function() { openInGoogleMaps(); });
 bindControl('btn-share', 'click', function() { shareRoute(); });
 bindControl('btn-clear', 'click', function() { clearRoute(); });
 bindControl('btn-signout', 'click', function() { signOut(); });
