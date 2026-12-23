@@ -1647,6 +1647,42 @@ map.on('click', function(e) {
   addWaypoint(e.latlng);
 });
 
+// Google Maps directions URLs allow at most 9 intermediate waypoints.
+var MAX_GOOGLE_MAPS_INTERMEDIATES = 9;
+
+function googleMapsPoint(wp) {
+  return encodeURIComponent(wp[0] + ',' + wp[1]);
+}
+
+// Returns { url, used, total } for a list of [lat, lon] waypoints, or null
+// when there are fewer than 2. When there are more than 9 intermediates, an
+// evenly spaced subset is kept (first and last intermediate included); used is
+// the number of stops in the URL and total the number of input waypoints.
+function buildGoogleMapsUrl(wps) {
+  if (wps.length < 2) return null;
+  var origin = wps[0];
+  var destination = wps[wps.length - 1];
+  var middle = wps.slice(1, wps.length - 1);
+
+  var kept = middle;
+  if (middle.length > MAX_GOOGLE_MAPS_INTERMEDIATES) {
+    kept = [];
+    for (var i = 0; i < MAX_GOOGLE_MAPS_INTERMEDIATES; i++) {
+      var idx = Math.round(i * (middle.length - 1) / (MAX_GOOGLE_MAPS_INTERMEDIATES - 1));
+      kept.push(middle[idx]);
+    }
+  }
+
+  var url = 'https://www.google.com/maps/dir/?api=1' +
+    '&origin=' + googleMapsPoint(origin) +
+    '&destination=' + googleMapsPoint(destination);
+  if (kept.length > 0) {
+    url += '&waypoints=' + kept.map(googleMapsPoint).join('%7C');
+  }
+  url += '&travelmode=driving';
+  return { url: url, used: kept.length + 2, total: wps.length };
+}
+
 function exportRoute(format) {
   // Never export a truncated route: refuse while any Leg is missing and say
   // which one and why.

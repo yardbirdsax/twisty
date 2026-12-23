@@ -2165,3 +2165,57 @@ test('openSharedRoute does nothing on other pages', async function() {
   assert.deepEqual(h.replaced, []);
   assert.equal(ctx.waypoints.length, 0);
 });
+
+// --- buildGoogleMapsUrl ---
+
+function mapsWaypoints(n) {
+  var out = [];
+  for (var i = 0; i < n; i++) out.push([40 + i, -75 - i]);
+  return out;
+}
+
+test('buildGoogleMapsUrl with 2 stops has no waypoints param', function() {
+  var ctx = loadBuildJS(makeCtx());
+  var r = ctx.buildGoogleMapsUrl([[40.1, -75.2], [41.3, -76.4]]);
+  assert.equal(r.url, 'https://www.google.com/maps/dir/?api=1&origin=40.1%2C-75.2&destination=41.3%2C-76.4&travelmode=driving');
+  assert.equal(r.used, 2);
+  assert.equal(r.total, 2);
+});
+
+test('buildGoogleMapsUrl keeps order and encodes separators for several stops', function() {
+  var ctx = loadBuildJS(makeCtx());
+  var r = ctx.buildGoogleMapsUrl([[1, 2], [3, 4], [5, 6], [7, 8]]);
+  assert.equal(r.url, 'https://www.google.com/maps/dir/?api=1&origin=1%2C2&destination=7%2C8&waypoints=3%2C4%7C5%2C6&travelmode=driving');
+  assert.equal(r.used, 4);
+  assert.equal(r.total, 4);
+});
+
+test('buildGoogleMapsUrl drops nothing with exactly 9 intermediates', function() {
+  var ctx = loadBuildJS(makeCtx());
+  var r = ctx.buildGoogleMapsUrl(mapsWaypoints(11));
+  var param = r.url.split('&waypoints=')[1].split('&')[0];
+  assert.equal(param.split('%7C').length, 9);
+  assert.equal(r.used, 11);
+  assert.equal(r.total, 11);
+});
+
+test('buildGoogleMapsUrl evenly drops intermediates over the limit', function() {
+  var ctx = loadBuildJS(makeCtx());
+  var r = ctx.buildGoogleMapsUrl(mapsWaypoints(22)); // 20 intermediates
+  assert.ok(r.url.indexOf('origin=40%2C-75&') >= 0);
+  assert.ok(r.url.indexOf('destination=61%2C-96&') >= 0);
+  var param = r.url.split('&waypoints=')[1].split('&')[0];
+  var kept = param.split('%7C');
+  assert.equal(kept.length, 9);
+  // First and last intermediates (indices 1 and 20) are kept.
+  assert.equal(kept[0], '41%2C-76');
+  assert.equal(kept[8], '60%2C-95');
+  assert.equal(r.used, 11);
+  assert.equal(r.total, 22);
+});
+
+test('buildGoogleMapsUrl returns null for fewer than 2 stops', function() {
+  var ctx = loadBuildJS(makeCtx());
+  assert.equal(ctx.buildGoogleMapsUrl([]), null);
+  assert.equal(ctx.buildGoogleMapsUrl([[1, 2]]), null);
+});
