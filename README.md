@@ -36,6 +36,10 @@ make build
 # produces bin/twisty
 ```
 
+## User docs
+
+The user-facing docs published at `/docs/` on the hosted site (for example https://twisty.feiermanfamily.com/docs/) are Markdown files in `internal/routebuild/docs/`, embedded in the binary and rendered at startup. To add a page, add a file named `NN-slug.md` (NN sets the navigation order, `slug` is the URL, and the first line must be a `# ` title). Update these pages whenever a user-visible feature changes; this README, `CONTEXT.md` and `deploy/helm/README.md` are for developers and operators only.
+
 ## twisty build
 
 Starts a local web server with an interactive map for building routes by clicking waypoints, with live curvature scoring as you place them.
