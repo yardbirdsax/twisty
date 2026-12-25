@@ -49,14 +49,20 @@ Compare the new database's files to the old one (non-zero `ways.bin`, size withi
 - Pros: no false negatives, least code.
 - Cons: nothing stops a database with no roads from being swapped in over a working one. The old database is kept as `db-old`, so recovery is a manual rollback, and the app would serve empty results until someone notices.
 
+### F. Configure a known point for each region
+Change `geo.regions` entries to carry a point the operator knows is on a road (for example a city center), and query a small box around each one. Require every point to return highway ways.
+
+- Pros: every point is inside its region by construction, so no geometry false negatives. Checks that every region imported, not only one. No extra osmium step and nothing to prototype. The script is a short loop over values.
+- Cons: every region needs a point, which changes the `geo.regions` shape (today a list of Geofabrik path strings) and its schema. A new region without a point has to either fail the render or skip validation, and a typo or off-road point fails a good build after 3h. One query per region adds a little time.
+
 ## Recommendation
 
-Option C, with Option A's per-region idea left for later if a missing-region failure ever shows up. It removes the false negative at its cause (the point is no longer guessed from geometry), stays cheap, and keeps the empty-database protection.
+Option F, with the render failing when a region has no point so validation is never silently skipped. It is the simplest option that removes the false negative and checks every region. The cost is one extra value per region, which is small next to a 3h build failing for the wrong reason.
 
-Before implementing, prototype the point-picking step on a full merged extract and record how long it takes. If it isn't fast, fall back to Option B with a larger query timeout.
+Option C is the fallback if we don't want to touch the `geo.regions` shape: it needs no config, but it needs a prototype to confirm the point-picking step is fast on a full extract, and it checks one place only.
 
 ## Consequences
 
-- The `validation` step in `geo-region-swap.yaml` changes. No values or Job naming change.
+- The `validation` step in `geo-region-swap.yaml` changes. With F, the `geo.regions` values shape and schema change too (a point per region), and the Job naming is unaffected.
 - Region sets with non-contiguous or oddly shaped areas can be swapped without a manual step.
 - This record should be updated to `Accepted` or `Superseded` once an option is chosen.
