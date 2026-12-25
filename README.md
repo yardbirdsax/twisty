@@ -36,6 +36,10 @@ make build
 # produces bin/twisty
 ```
 
+## User docs
+
+The user-facing docs published at `/docs/` on the hosted site (for example https://twisty.feiermanfamily.com/docs/) are Markdown files in `internal/routebuild/docs/`, embedded in the binary and rendered at startup. To add a page, add a file named `NN-slug.md` (NN sets the navigation order, `slug` is the URL, and the first line must be a `# ` title). Update these pages whenever a user-visible feature changes; this README, `CONTEXT.md` and `deploy/helm/README.md` are for developers and operators only.
+
 ## twisty build
 
 Starts a local web server with an interactive map for building routes by clicking waypoints, with live curvature scoring as you place them.
@@ -82,6 +86,12 @@ Then open `http://localhost:8080` in your browser. Click the map to add waypoint
 - Routes and waypoints are saved to `localStorage` automatically so your work survives a page refresh.
 - The **Save / Load** buttons let you persist routes as `.twisty.json` files to share between sessions or machines.
 - Toggle between **Way view** (segments colored by curvature tier) and **Road view** (segments colored by aggregate road score) using the button in the stats panel.
+
+### Shared route links (hosted)
+
+In hosted mode, signed-in users can click **Copy link** to get a `/r/<id>` link to their route. The ID is random and opaque. The same user sharing the same route again gets the same link. Opening a link goes through the normal invite-only sign-in. End-user instructions are in the docs at `/docs/share-a-route`.
+
+Sharing is off until both `--routes-bucket` (S3 bucket holding the route bodies) and `--routes-table` (DynamoDB table of links, keyed by `id`, with an `owner-content-hash` index on `owner` and `content_hash`) are set; until then `/api/share` and `/r/<id>` answer 503. AWS credentials come from the standard AWS environment: static keys in `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, or web identity via `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`. Routes over 1 MB compressed are rejected, and each account is limited to 10 shares per minute. For the Helm values (`routes.bucket`, `routes.table`, `routes.region`, `routes.webIdentity.*`) see [deploy/helm/README.md](deploy/helm/README.md#shared-routes).
 
 ### Using with local instances
 
