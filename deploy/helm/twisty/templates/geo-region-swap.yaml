@@ -126,8 +126,9 @@ spec:
                 exit 0
               fi
               log() { echo "$(date -u +%FT%TZ) $*"; }
+              [ -n "${REGION_URLS}" ] || { echo "no region extract URLs to build from"; exit 1; }
               log "build: starting for ${REGIONS_SHA}"
-              rm -f /db/staging.osm.bz2 /db/part*.osm.pbf /db/merged.osm.pbf
+              rm -f /db/staging.osm.bz2 /db/part*.osm.pbf /db/merged.osm.pbf /db/highways.osm.pbf
               i=0
               POINTS=
               for url in ${REGION_URLS}; do
