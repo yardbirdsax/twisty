@@ -21,6 +21,9 @@ spec:
         prometheus.io/port: "8082"
         prometheus.io/path: /metrics
     spec:
+      {{- with .Values.serviceAccountName }}
+      serviceAccountName: {{ . }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -73,6 +76,12 @@ spec:
             {{- if .Values.routes.bucket }}
             - name: AWS_REGION
               value: {{ .Values.routes.region | quote }}
+            {{- if .Values.routes.webIdentity.roleArn }}
+            - name: AWS_ROLE_ARN
+              value: {{ .Values.routes.webIdentity.roleArn | quote }}
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: {{ .Values.routes.webIdentity.mountPath }}/aws-token
+            {{- else }}
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
@@ -83,6 +92,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.existingSecret }}
                   key: AWS_SECRET_ACCESS_KEY
+            {{- end }}
             {{- end }}
           ports:
             - name: http
@@ -115,6 +125,11 @@ spec:
               mountPath: /etc/twisty-invites
               readOnly: true
             {{- end }}
+            {{- if and .Values.routes.bucket .Values.routes.webIdentity.roleArn }}
+            - name: aws-token
+              mountPath: {{ .Values.routes.webIdentity.mountPath }}
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: /data
       volumes:
@@ -125,6 +140,15 @@ spec:
         - name: invites
           configMap:
             name: {{ .Release.Name }}-invites
+        {{- end }}
+        {{- if and .Values.routes.bucket .Values.routes.webIdentity.roleArn }}
+        - name: aws-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: {{ .Values.routes.webIdentity.audience }}
+                  expirationSeconds: {{ .Values.routes.webIdentity.expirationSeconds }}
+                  path: aws-token
         {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}

@@ -17,9 +17,14 @@ oidc:
   issuer: ""
   clientId: ""
 
+# Service account the pod runs as. Empty uses the namespace default. Needed
+# when an IAM role trusts a specific service account (routes.webIdentity).
+serviceAccountName: ""
+
 # Name of an existing Secret (required) with the keys:
 #   oidc-client-secret, oidc-cookie-key, oidc-account-key, invites.toml
-# and, when routes.bucket is set, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
+# and, when routes.bucket is set without routes.webIdentity.roleArn,
+# AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
 # It is mounted as a directory so invites.toml edits hot reload.
 existingSecret: ""
 
@@ -32,6 +37,17 @@ routes:
   # DynamoDB table for link records.
   table: ""
   region: us-east-1
+  # AWS web identity (OIDC federation) instead of static keys. Set roleArn to
+  # the IAM role to assume, e.g. arn:aws:iam::<account-id>:role/<role-name>. The
+  # pod then gets a projected service-account token and AWS_ROLE_ARN /
+  # AWS_WEB_IDENTITY_TOKEN_FILE, and the static key variables are not set.
+  # Empty keeps the static keys from existingSecret.
+  webIdentity:
+    roleArn: ""
+    audience: sts.amazonaws.com
+    expirationSeconds: 3600
+    # Directory the token is mounted in, as the file aws-token.
+    mountPath: /var/run/secrets/aws
 
 # The invite allowlist as TOML (see the Allowlist docs). When set, it is
 # rendered into a ConfigMap mounted at /etc/twisty-invites and the Secret's
