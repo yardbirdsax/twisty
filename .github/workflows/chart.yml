@@ -30,6 +30,8 @@ jobs:
             --show-only templates/invites.yaml \
             | yq '.data."invites.toml"' > "$RUNNER_TEMP/invites.toml"
           CHART_INVITES_FILE="$RUNNER_TEMP/invites.toml" go test ./internal/hostedauth -run TestChartInvitesFile -count=1 -v
+      - name: Web identity template test
+        run: deploy/helm/test-web-identity.sh
       - name: kubeconform
         run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7

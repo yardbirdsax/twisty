@@ -22,6 +22,13 @@ Copy link feature; `routes.region` defaults to `us-east-1`. Leave them empty and
 `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to the `existingSecret`, and the
 pod reads them as environment variables.
 
+To use AWS web identity (OIDC federation) instead, set `routes.webIdentity.roleArn`
+to the IAM role to assume, and `serviceAccountName` to the service account the
+role trusts. The chart then projects a service-account token (audience
+`routes.webIdentity.audience`, default `sts.amazonaws.com`) and sets
+`AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`; the Go AWS SDK default
+credential chain picks them up, and the static key variables are not set.
+
 ### Measured Pennsylvania import
 
 Geofabrik extract 336 MB, run in `kind` on an arm64 Docker VM:
