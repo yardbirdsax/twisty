@@ -16,6 +16,10 @@ Road shapes come from OpenStreetMap. Routes are planned with the Valhalla routin
 
 Scores are computed for the roads currently in view. Click **Refresh score** to recompute them.
 
+## Can I send a route to a friend?
+
+Yes, if they are on the invite list. Click **Copy link** and send them the link. See [Share a route](/docs/share-a-route).
+
 ## Can I use the route in my GPS?
 
 Yes. Export it as GPX or KML. See [Save, load and export](/docs/save-and-export).

@@ -83,3 +83,11 @@ _Avoid_: Cutover, deploy
 **Viewport**:
 The visible map area in the build UI, expressed as a south/west/north/east bounding box. Drives on-demand tile fetching and scoring for only the roads currently in view, capped at a maximum number of tiles per request.
 _Avoid_: Map bounds, view area
+
+**Share link**:
+An opaque, random `/r/<id>` URL that opens a snapshot of a user's route for other invited users. The ID reveals nothing about the route. The same user sharing the same route again gets the same link.
+_Avoid_: Short link, permalink
+
+**Content hash**:
+A hash of a route's canonicalized points, used internally to store each route body once. It never appears in a URL.
+_Avoid_: Route ID (that is the link ID)

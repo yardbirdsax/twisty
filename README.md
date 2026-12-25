@@ -83,6 +83,12 @@ Then open `http://localhost:8080` in your browser. Click the map to add waypoint
 - The **Save / Load** buttons let you persist routes as `.twisty.json` files to share between sessions or machines.
 - Toggle between **Way view** (segments colored by curvature tier) and **Road view** (segments colored by aggregate road score) using the button in the stats panel.
 
+### Shared route links (hosted)
+
+In hosted mode, signed-in users can click **Copy link** to get a `/r/<id>` link to their route. The ID is random and opaque. The same user sharing the same route again gets the same link. Opening a link goes through the normal invite-only sign-in. End-user instructions are in the docs at `/docs/share-a-route`.
+
+Sharing is off until both `--routes-bucket` (S3 bucket holding the route bodies) and `--routes-table` (DynamoDB table of links, keyed by `id`, with an `owner-content-hash` index on `owner` and `content_hash`) are set; until then `/api/share` and `/r/<id>` answer 503. AWS credentials come from the standard AWS environment: static keys in `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, or web identity via `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`. Routes over 1 MB compressed are rejected, and each account is limited to 10 shares per minute. For the Helm values (`routes.bucket`, `routes.table`, `routes.region`, `routes.webIdentity.*`) see [deploy/helm/README.md](deploy/helm/README.md#shared-routes).
+
 ### Using with local instances
 
 For the best experience, run local Overpass and Valhalla instances together. Overpass serves tile data as you pan the map; Valhalla handles routing when you click waypoints. Both use the same Geofabrik region paths so you only need to specify them once per service.

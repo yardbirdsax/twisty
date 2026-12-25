@@ -18,4 +18,5 @@ Twisty is invite-only. Open the app and sign in with the account your invite was
 - [Build a route](/docs/build-a-route)
 - [Read the twistiness score](/docs/twistiness-score)
 - [Save, load and export](/docs/save-and-export)
+- [Share a route](/docs/share-a-route)
 - [FAQ](/docs/faq)
