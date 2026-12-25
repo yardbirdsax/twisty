@@ -129,10 +129,20 @@ spec:
               log "build: starting for ${REGIONS_SHA}"
               rm -f /db/staging.osm.bz2 /db/part*.osm.pbf /db/merged.osm.pbf
               i=0
+              POINTS=
               for url in ${REGION_URLS}; do
                 log "download: starting ${url}"
                 curl -fsSL -o /db/part$i.osm.pbf "$url"
                 log "download: finished ${url}"
+                # A location on a real highway in this extract, to validate the import
+                # against later. A merged box center can fall between the regions.
+                osmium tags-filter -o /db/highways.osm.pbf /db/part$i.osm.pbf w/highway --overwrite
+                POINT=$(osmium export --geometry-types=linestring -f geojsonseq /db/highways.osm.pbf 2>/dev/null \
+                  | head -n 1 | sed -n 's/.*"coordinates":\[\[\([-0-9.]*\),\([-0-9.]*\)\].*/\2 \1/p')
+                rm -f /db/highways.osm.pbf
+                [ -n "${POINT}" ] || { echo "no highway found in ${url}"; exit 1; }
+                log "validation point for ${url}: ${POINT}"
+                POINTS="${POINTS}${POINT}\n"
                 i=$((i+1))
               done
               if [ "$i" -gt 1 ]; then
@@ -143,16 +153,6 @@ spec:
                 mv /db/part0.osm.pbf /db/merged.osm.pbf
               fi
               rm -f /db/part*.osm.pbf
-              # The extract's box is (left,bottom,right,top); Overpass wants (south,west,north,east).
-              # osmium merge drops the header box, so fall back to scanning the data for it.
-              BOX_LINE=$(osmium fileinfo -g header.boxes /db/merged.osm.pbf | head -n 1)
-              if [ -z "${BOX_LINE}" ]; then
-                log "bounding box: none in the header, scanning the data"
-                BOX_LINE=$(osmium fileinfo -e -g data.bbox /db/merged.osm.pbf)
-              fi
-              BOX=$(echo "${BOX_LINE}" | tr -d '()' | awk -F, 'NR==1 && NF==4{print $2","$1","$4","$3}')
-              [ -n "${BOX}" ] || { echo "no bounding box in the extract header or data"; exit 1; }
-              log "bounding box: ${BOX}"
               VERSION=$(osmium fileinfo -e -g data.timestamp.last /db/merged.osm.pbf)
               log "import: starting version ${VERSION}"
               # init_osm3s.sh only takes a .bz2 file, and compressing the extract
@@ -169,13 +169,18 @@ spec:
               cp -r /app/etc/rules /db/db-new/
               chown -R overpass:overpass /db/db-new
               log "validation: starting"
-              # Refuse to swap in a database with no roads. Counting every way in the whole
-              # extract takes over a minute, so only look at a small box around its center.
-              CHECK_BOX=$(echo "${BOX}" | awk -F, '{s=($1+$3)/2; w=($2+$4)/2; printf "%.4f,%.4f,%.4f,%.4f", s-0.1, w-0.1, s+0.1, w+0.1}')
-              WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${CHECK_BOX});out count;" \
-                | /app/bin/osm3s_query --db-dir=/db/db-new/ | tr -d '\n ' | sed -n 's/.*"ways":"\([0-9]*\)".*/\1/p')
-              log "validation: ${WAYS:-0} highway ways in ${CHECK_BOX}"
-              [ "${WAYS:-0}" -gt 0 ]
+              # Refuse to swap in a database missing roads in any region: query a box
+              # around the highway point taken from each extract.
+              BAD=0
+              while read -r LAT LON; do
+                [ -n "${LAT}" ] || continue
+                CHECK_BOX=$(awk -v a="${LAT}" -v o="${LON}" 'BEGIN{printf "%.4f,%.4f,%.4f,%.4f", a-0.1, o-0.1, a+0.1, o+0.1}')
+                WAYS=$(echo "[out:json][timeout:60];way[\"highway\"](${CHECK_BOX});out count;" \
+                  | /app/bin/osm3s_query --db-dir=/db/db-new/ | tr -d '\n ' | sed -n 's/.*"ways":"\([0-9]*\)".*/\1/p')
+                log "validation: ${WAYS:-0} highway ways in ${CHECK_BOX}"
+                [ "${WAYS:-0}" -gt 0 ] || BAD=1
+              done < <(printf "${POINTS}")
+              [ "${BAD}" -eq 0 ]
               log "build: finished"
           {{- with .Values.geo.regionSwap.resources }}
           resources:
