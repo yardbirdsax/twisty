@@ -68,6 +68,7 @@ spec:
         app.kubernetes.io/name: twisty-valhalla
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- include "twisty.scheduling" . | nindent 6 }}
       initContainers:
         # Downloads the extracts into one PBF, merging several with osmium
         # (the Valhalla image has no osmium, so this uses the Overpass image).
@@ -186,6 +187,7 @@ spec:
         app.kubernetes.io/name: twisty-overpass
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- include "twisty.scheduling" . | nindent 6 }}
       # No pod securityContext: the image entrypoint runs as root to chown /db
       # and drop to the overpass user, so the chart's non-root settings do not apply.
       containers:

@@ -145,4 +145,20 @@ clientIP:
 networkPolicy:
   enabled: false
 
+# Scheduling for the Twisty pod and the bundled Valhalla and Overpass pods. The
+# published images (and the Valhalla and Overpass images) have only amd64 and
+# arm64 builds, so the default keeps pods off 32-bit arm nodes, where they fail
+# with ImagePullBackOff ("no match for platform in manifest"). Setting affinity
+# replaces this default entirely.
+nodeSelector: {}
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/arch
+              operator: In
+              values: ["amd64", "arm64"]
+tolerations: []
+
 resources: {}

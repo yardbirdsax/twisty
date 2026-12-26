@@ -21,3 +21,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "twisty.overpassUrl" -}}
 {{- if .Values.geo.enabled -}}http://{{ .Release.Name }}-overpass/api/interpreter{{- else -}}{{ .Values.overpassUrl }}{{- end -}}
 {{- end -}}
+
+{{/* Pod scheduling constraints shared by every long-running pod. */}}
+{{- define "twisty.scheduling" -}}
+{{- with .Values.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}

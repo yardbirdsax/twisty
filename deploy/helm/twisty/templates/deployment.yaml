@@ -24,6 +24,7 @@ spec:
       {{- with .Values.serviceAccountName }}
       serviceAccountName: {{ . }}
       {{- end }}
+      {{- include "twisty.scheduling" . | nindent 6 }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
