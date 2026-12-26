@@ -56,7 +56,8 @@ const diagHTML = `<!DOCTYPE html>
 const TIER_COLORS = ['#475569','#4ade80','#facc15','#fb923c','#f87171'];
 const map = L.map('map').setView([39, -77], 7);
 L.tileLayer(__TILE_URL__, {
-  attribution: __TILE_ATTRIBUTION__, maxZoom: 19,
+  attribution: __TILE_ATTRIBUTION__, maxZoom: 20,
+  tileSize: 512, zoomOffset: -1,
   referrerPolicy: 'strict-origin-when-cross-origin'
 }).addTo(map);
 
