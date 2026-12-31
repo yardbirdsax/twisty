@@ -162,6 +162,29 @@ func (s *buildServer) handleRoute(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(resp)
 }
 
+// handleSharedGPX serves the shared route as a GPX download. It is public: the
+// link ID is the capability, so no sign-in is needed.
+func (s *buildServer) handleSharedGPX(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	points, ok := s.sharedRoute(w, r)
+	if !ok {
+		return
+	}
+	if points == nil {
+		http.Error(w, "route not found", http.StatusNotFound)
+		return
+	}
+	waypoints := make([]coordJSON, len(points))
+	for i, p := range points {
+		waypoints[i] = coordJSON{Lat: p.Lat, Lon: p.Lon}
+	}
+	w.Header().Set("Content-Type", "application/gpx+xml")
+	w.Header().Set("Content-Disposition", `attachment; filename="twisty-route.gpx"`)
+	if err := writeGPXToWriter(w, points, waypoints); err != nil {
+		slog.Error("shared gpx write", "err", err)
+	}
+}
+
 // handleSharedPage serves the editor at /r/<id>, which then fetches the route.
 // An unknown ID gets a "this route doesn't exist" page instead.
 func (s *buildServer) handleSharedPage(w http.ResponseWriter, r *http.Request) {

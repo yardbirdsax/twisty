@@ -32,6 +32,7 @@ var hostedPolicy = hostedauth.Policy{
 	"POST /api/share":       hostedauth.RuleSession,
 	"GET /api/route/{id}":   hostedauth.RuleSession,
 	"GET /r/{id}":           hostedauth.RuleSession,
+	"GET /r/{id}/gpx":       hostedauth.RulePublic,
 	"/api/refresh-viewport": hostedauth.RuleOperator,
 	"/api/health":           hostedauth.RulePrivate,
 	"/api/debug/tiles":      hostedauth.RulePrivate,
@@ -53,6 +54,7 @@ func (s *buildServer) hostedMux(h *hostedauth.Handler) *http.ServeMux {
 	mux.HandleFunc("POST /api/share", s.handleShare(h))  // literal: the coverage test scans for it
 	mux.HandleFunc("GET /api/route/{id}", s.handleRoute) // literal: the coverage test scans for it
 	mux.HandleFunc("GET /r/{id}", s.handleSharedPage)    // literal: the coverage test scans for it
+	mux.HandleFunc("GET /r/{id}/gpx", s.handleSharedGPX) // literal: the coverage test scans for it
 	h.Register(mux)
 	return mux
 }

@@ -292,3 +292,34 @@ func TestRejectedLoginDoesNotReachLink(t *testing.T) {
 		t.Errorf("rejected login: %q, want /login?error=1 and no session", rec.location())
 	}
 }
+
+func TestSharedGPXIsPublic(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	e.srv.publicURL = "https://twisty.example"
+	alice := e.newBrowser()
+	alice.mustSignIn()
+	link := shareURL(t, alice, `{"points":[[40.1,-75.2],[40.2,-75.3]]}`)
+	path := strings.TrimPrefix(link, "https://twisty.example") + "/gpx"
+
+	signedOut := e.newBrowser()
+	rec := signedOut.get(path)
+	if rec.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s signed out: %d %q", path, rec.StatusCode, rec.body)
+	}
+	if !strings.Contains(rec.body, `<trkpt lat="40.2" lon="-75.3">`) {
+		t.Errorf("body = %q, want the shared points as a GPX track", rec.body)
+	}
+	if got := rec.Header.Get("Content-Disposition"); !strings.Contains(got, "attachment") {
+		t.Errorf("Content-Disposition = %q, want attachment", got)
+	}
+}
+
+func TestSharedGPXUnknownLink(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	rec := e.newBrowser().get("/r/" + strings.Repeat("A", 22) + "/gpx")
+	if rec.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.StatusCode)
+	}
+}

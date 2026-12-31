@@ -2090,6 +2090,17 @@ test('shareRoute posts the waypoints and copies the returned link', async functi
   assert.equal(h.toastEl.style.display, 'block');
 });
 
+test('shareRoute with a suffix copies the GPX link', async function() {
+  var h = shareCtx({ ok: true, status: 200, json: function() { return Promise.resolve({ url: 'https://twisty.example/r/abc' }); } });
+  var ctx = loadBuildJS(h.ctx);
+  ctx.waypoints = [[40, -75], [41, -76]];
+
+  ctx.shareRoute('/gpx');
+  await flushPromises();
+
+  assert.deepEqual(h.copied, ['https://twisty.example/r/abc/gpx']);
+});
+
 test('shareRoute shows the endpoint error and copies nothing', async function() {
   var h = shareCtx({ ok: false, status: 503, text: function() { return Promise.resolve('sharing is not configured\n'); } });
   var ctx = loadBuildJS(h.ctx);

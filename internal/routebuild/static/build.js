@@ -1241,6 +1241,7 @@ if (hostedMode) {
   document.getElementById('link-docs').hidden = false;
   document.getElementById('btn-signout').hidden = false;
   document.getElementById('btn-share').hidden = false;
+  document.getElementById('btn-share-gpx').hidden = false;
 }
 
 function markerColor(index, total) {
@@ -1298,6 +1299,7 @@ function updateStats() {
   document.getElementById('btn-kml').disabled = !hasRoute;
   document.getElementById('btn-gmaps').disabled = !hasRoute;
   document.getElementById('btn-share').disabled = !hasRoute;
+  document.getElementById('btn-share-gpx').disabled = !hasRoute;
   document.getElementById('btn-clear').disabled = waypoints.length === 0;
   document.getElementById('btn-save').disabled = waypoints.length === 0;
 }
@@ -1529,8 +1531,9 @@ function showShareStatus(text, done) {
   setTimeout(function() { statusManager.clear('share'); }, 4000);
 }
 
-// shareRoute sends the waypoints to the share endpoint and copies the returned link.
-function shareRoute() {
+// shareRoute sends the waypoints to the share endpoint and copies the returned link,
+// with urlSuffix appended ('/gpx' for the public GPX download link).
+function shareRoute(urlSuffix) {
   authFetch('/api/share', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
@@ -1543,7 +1546,7 @@ function shareRoute() {
     return r.json();
   })
   .then(function(data) {
-    return navigator.clipboard.writeText(data.url);
+    return navigator.clipboard.writeText(data.url + (urlSuffix || ''));
   })
   .then(function() {
     showShareStatus('✅ Link copied', true);
