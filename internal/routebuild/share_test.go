@@ -292,3 +292,52 @@ func TestRejectedLoginDoesNotReachLink(t *testing.T) {
 		t.Errorf("rejected login: %q, want /login?error=1 and no session", rec.location())
 	}
 }
+
+func TestSharedGPXMatchesExport(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	e.srv.publicURL = "https://twisty.example"
+	alice := e.newBrowser()
+	alice.mustSignIn()
+	link := shareURL(t, alice, `{"points":[[40.1,-75.2],[40.2,-75.3],[40.3,-75.4]],"legs":[{"points":[[40.1,-75.2],[40.15,-75.25],[40.2,-75.3]]},{"points":[[40.2,-75.3],[40.25,-75.35],[40.3,-75.4]]}]}`)
+	path := strings.TrimPrefix(link, "https://twisty.example") + "/gpx"
+
+	want := alice.post("/api/export", `{"format":"gpx","waypoints":[{"lat":40.1,"lon":-75.2},{"lat":40.2,"lon":-75.3},{"lat":40.3,"lon":-75.4}],"legs":[{"points":[[40.1,-75.2],[40.15,-75.25],[40.2,-75.3]]},{"points":[[40.2,-75.3],[40.25,-75.35],[40.3,-75.4]]}]}`)
+	if want.StatusCode != http.StatusOK {
+		t.Fatalf("export: %d %q", want.StatusCode, want.body)
+	}
+
+	signedOut := e.newBrowser()
+	got := signedOut.get(path)
+	if got.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s signed out: %d %q", path, got.StatusCode, got.body)
+	}
+	if got.body != want.body {
+		t.Errorf("shared GPX differs from export:\n%s\nwant:\n%s", got.body, want.body)
+	}
+	if h := got.Header.Get("Content-Disposition"); h != want.Header.Get("Content-Disposition") {
+		t.Errorf("Content-Disposition = %q, want %q", h, want.Header.Get("Content-Disposition"))
+	}
+}
+
+func TestSharedGPXWithoutLegsIsNotFound(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	e.srv.publicURL = "https://twisty.example"
+	alice := e.newBrowser()
+	alice.mustSignIn()
+	link := shareURL(t, alice, `{"points":[[40.1,-75.2],[40.2,-75.3]]}`)
+	rec := e.newBrowser().get(strings.TrimPrefix(link, "https://twisty.example") + "/gpx")
+	if rec.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.StatusCode)
+	}
+}
+
+func TestSharedGPXUnknownLink(t *testing.T) {
+	e := newE2EEnv(t)
+	e.srv.sharer = newTestSharer()
+	rec := e.newBrowser().get("/r/" + strings.Repeat("A", 22) + "/gpx")
+	if rec.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.StatusCode)
+	}
+}

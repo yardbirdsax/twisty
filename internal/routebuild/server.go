@@ -876,18 +876,7 @@ func (s *buildServer) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Concatenate leg points, deduplicating boundary points between legs.
-	var points []geo.Coord
-	for i, leg := range req.Legs {
-		for j, p := range leg.Points {
-			if i > 0 && j == 0 {
-				// Skip the first point of subsequent legs — it's the same as
-				// the last point of the previous leg.
-				continue
-			}
-			points = append(points, geo.Coord{Lat: p[0], Lon: p[1]})
-		}
-	}
+	points := exportPoints(req.Legs)
 
 	switch req.Format {
 	case "gpx":
@@ -904,6 +893,22 @@ func (s *buildServer) handleExport(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(os.Stderr, "kml write error: %v\n", err)
 		}
 	}
+}
+
+// exportPoints concatenates leg points, deduplicating boundary points between legs.
+func exportPoints(legs []legJSON) []geo.Coord {
+	var points []geo.Coord
+	for i, leg := range legs {
+		for j, p := range leg.Points {
+			if i > 0 && j == 0 {
+				// Skip the first point of subsequent legs — it's the same as
+				// the last point of the previous leg.
+				continue
+			}
+			points = append(points, geo.Coord{Lat: p[0], Lon: p[1]})
+		}
+	}
+	return points
 }
 
 // gpxWaypoint is a local struct for GPX <wpt> elements.

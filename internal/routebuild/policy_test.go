@@ -111,7 +111,7 @@ func (s *buildServer) hostedMux() {
 }
 
 // TestHostedPublicSurface pins the public surface to the sign-in routes and
-// the static landing and docs pages.
+// the static landing and docs pages, and shared GPX downloads.
 func TestHostedPublicSurface(t *testing.T) {
 	var got []string
 	for p, r := range hostedPolicy {
@@ -120,7 +120,7 @@ func TestHostedPublicSurface(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{"GET /auth/callback", "GET /auth/login", "GET /docs", "GET /docs/{$}", "GET /docs/{page}", "GET /login", "GET /{$}"}
+	want := []string{"GET /auth/callback", "GET /auth/login", "GET /docs", "GET /docs/{$}", "GET /docs/{page}", "GET /login", "GET /r/{id}/gpx", "GET /{$}"}
 	if len(got) != len(want) {
 		t.Fatalf("public routes = %v, want %v", got, want)
 	}
