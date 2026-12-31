@@ -50,37 +50,57 @@ func New(objects Objects) *Store {
 // precision defined by routehash.
 func (s *Store) Save(ctx context.Context, points []geo.Coord) (string, error) {
 	hash := routehash.Hash(points)
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write(routehash.Canonicalize(points)); err != nil {
-		return "", fmt.Errorf("compress route: %w", err)
-	}
-	if err := zw.Close(); err != nil {
-		return "", fmt.Errorf("compress route: %w", err)
-	}
-	if buf.Len() > MaxCompressedBytes {
-		return "", fmt.Errorf("%w: %d bytes compressed, limit %d", ErrTooLarge, buf.Len(), MaxCompressedBytes)
-	}
-	if err := s.objects.PutIfAbsent(ctx, hash, buf.Bytes()); err != nil {
-		return "", fmt.Errorf("save route %s: %w", hash, err)
+	if err := s.SaveRaw(ctx, hash, routehash.Canonicalize(points)); err != nil {
+		return "", err
 	}
 	return hash, nil
+}
+
+// SaveRaw compresses body and writes it under key if the key does not already
+// exist. It returns ErrTooLarge if the compressed body exceeds
+// MaxCompressedBytes.
+func (s *Store) SaveRaw(ctx context.Context, key string, body []byte) error {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(body); err != nil {
+		return fmt.Errorf("compress route: %w", err)
+	}
+	if err := zw.Close(); err != nil {
+		return fmt.Errorf("compress route: %w", err)
+	}
+	if buf.Len() > MaxCompressedBytes {
+		return fmt.Errorf("%w: %d bytes compressed, limit %d", ErrTooLarge, buf.Len(), MaxCompressedBytes)
+	}
+	if err := s.objects.PutIfAbsent(ctx, key, buf.Bytes()); err != nil {
+		return fmt.Errorf("save route %s: %w", key, err)
+	}
+	return nil
+}
+
+// LoadRaw reads and decompresses the body stored under key. It returns
+// ErrNotFound if there is none.
+func (s *Store) LoadRaw(ctx context.Context, key string) ([]byte, error) {
+	body, err := s.objects.Get(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("load route %s: %w", key, err)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("decompress route %s: %w", key, err)
+	}
+	raw, err := io.ReadAll(zr)
+	if err != nil {
+		return nil, fmt.Errorf("decompress route %s: %w", key, err)
+	}
+	return raw, nil
 }
 
 // Load reads the route stored under hash. It returns ErrNotFound if there is
 // none.
 func (s *Store) Load(ctx context.Context, hash string) ([]geo.Coord, error) {
-	body, err := s.objects.Get(ctx, hash)
+	raw, err := s.LoadRaw(ctx, hash)
 	if err != nil {
-		return nil, fmt.Errorf("load route %s: %w", hash, err)
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("decompress route %s: %w", hash, err)
-	}
-	raw, err := io.ReadAll(zr)
-	if err != nil {
-		return nil, fmt.Errorf("decompress route %s: %w", hash, err)
+		return nil, err
 	}
 	if len(raw)%8 != 0 {
 		return nil, fmt.Errorf("route %s: body length %d is not a multiple of 8", hash, len(raw))

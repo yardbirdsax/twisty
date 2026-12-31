@@ -8,7 +8,7 @@ A link is a snapshot of your route as it is when you copy it. If you change your
 
 ## Share a GPX file
 
-Click **Share GPX** to copy a link that downloads your route as a GPX file. The link looks like `https://twisty.feiermanfamily.com/r/<id>/gpx`. Anyone with the link can download the file, with no sign-in or invite needed. The GPX holds your waypoints and a track through them, not the road-following path. It counts toward the same 10 links a minute as **Copy link**.
+Click **Share GPX** to copy a link that downloads your route as a GPX file. The link looks like `https://twisty.feiermanfamily.com/r/<id>/gpx`. Anyone with the link can download the file, with no sign-in or invite needed. The file is the same one **Export GPX** gives you, and every leg must be routed first. It counts toward the same 10 links a minute as **Copy link**.
 
 ## Open a shared link
 

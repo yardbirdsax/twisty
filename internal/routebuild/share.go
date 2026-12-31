@@ -42,10 +42,24 @@ func newSharer(ctx context.Context, bucket, table string) (*sharer, error) {
 	}, nil
 }
 
-func (sh *sharer) share(ctx context.Context, owner string, points []geo.Coord) (string, error) {
+// gpxKey is where the routed legs for a route's GPX download are stored.
+func gpxKey(hash string) string { return hash + "-gpx" }
+
+// share saves the route and returns the owner's link ID. If legs is not empty
+// they are saved too, so the link can serve the same GPX as the export.
+func (sh *sharer) share(ctx context.Context, owner string, points []geo.Coord, legs []legJSON) (string, error) {
 	hash, err := sh.store.Save(ctx, points)
 	if err != nil {
 		return "", err
+	}
+	if len(legs) > 0 {
+		body, err := json.Marshal(legs)
+		if err != nil {
+			return "", err
+		}
+		if err := sh.store.SaveRaw(ctx, gpxKey(hash), body); err != nil {
+			return "", err
+		}
 	}
 	rec, err := sh.links.CreateOrFind(owner, hash)
 	if err != nil {
@@ -72,8 +86,29 @@ func (sh *sharer) load(ctx context.Context, id string) ([]geo.Coord, error) {
 	return points, err
 }
 
+// loadLegs returns the routed legs saved for a link ID, or nil if the ID is
+// unknown or has no legs.
+func (sh *sharer) loadLegs(ctx context.Context, id string) ([]legJSON, error) {
+	rec, err := sh.links.Lookup(id)
+	if err != nil || rec == nil {
+		return nil, err
+	}
+	body, err := sh.store.LoadRaw(ctx, gpxKey(rec.ContentHash))
+	if errors.Is(err, routestore.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var legs []legJSON
+	return legs, json.Unmarshal(body, &legs)
+}
+
+// shareRequest carries the waypoints, plus the routed legs when the caller
+// wants a GPX link.
 type shareRequest struct {
 	Points [][]float64 `json:"points"`
+	Legs   []legJSON   `json:"legs"`
 }
 
 type shareResponse struct {
@@ -123,7 +158,15 @@ func (s *buildServer) handleShare(auth *hostedauth.Handler) http.HandlerFunc {
 			}
 			points[i] = geo.Coord{Lat: p[0], Lon: p[1]}
 		}
-		id, err := s.sharer.share(r.Context(), owner, points)
+		for _, leg := range req.Legs {
+			for _, p := range leg.Points {
+				if !validCoord(p[0], p[1]) {
+					http.Error(w, "invalid point", http.StatusBadRequest)
+					return
+				}
+			}
+		}
+		id, err := s.sharer.share(r.Context(), owner, points, req.Legs)
 		if errors.Is(err, routestore.ErrTooLarge) {
 			http.Error(w, "route is too large to share", http.StatusRequestEntityTooLarge)
 			return
@@ -162,15 +205,24 @@ func (s *buildServer) handleRoute(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(resp)
 }
 
-// handleSharedGPX serves the shared route as a GPX download. It is public: the
-// link ID is the capability, so no sign-in is needed.
+// handleSharedGPX serves the shared route as the same GPX the export produces.
+// It is public: the link ID is the capability, so no sign-in is needed.
 func (s *buildServer) handleSharedGPX(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	points, ok := s.sharedRoute(w, r)
 	if !ok {
 		return
 	}
-	if points == nil {
+	var legs []legJSON
+	if points != nil {
+		var err error
+		if legs, err = s.sharer.loadLegs(r.Context(), r.PathValue("id")); err != nil {
+			slog.Error("load shared legs", "err", err)
+			http.Error(w, "could not load route", http.StatusInternalServerError)
+			return
+		}
+	}
+	if len(legs) == 0 {
 		http.Error(w, "route not found", http.StatusNotFound)
 		return
 	}
@@ -180,7 +232,7 @@ func (s *buildServer) handleSharedGPX(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/gpx+xml")
 	w.Header().Set("Content-Disposition", `attachment; filename="twisty-route.gpx"`)
-	if err := writeGPXToWriter(w, points, waypoints); err != nil {
+	if err := writeGPXToWriter(w, exportPoints(legs), waypoints); err != nil {
 		slog.Error("shared gpx write", "err", err)
 	}
 }

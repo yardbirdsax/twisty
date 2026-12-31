@@ -2094,10 +2094,13 @@ test('shareRoute with a suffix copies the GPX link', async function() {
   var h = shareCtx({ ok: true, status: 200, json: function() { return Promise.resolve({ url: 'https://twisty.example/r/abc' }); } });
   var ctx = loadBuildJS(h.ctx);
   ctx.waypoints = [[40, -75], [41, -76]];
+  ctx.legs = [{ points: [[40, -75], [40.5, -75.5], [41, -76]] }];
 
   ctx.shareRoute('/gpx');
   await flushPromises();
 
+  var call = h.calls.filter(function(c) { return c.url === '/api/share'; })[0];
+  assert.deepEqual(JSON.parse(call.opts.body).legs, [{ points: [[40, -75], [40.5, -75.5], [41, -76]] }]);
   assert.deepEqual(h.copied, ['https://twisty.example/r/abc/gpx']);
 });
 

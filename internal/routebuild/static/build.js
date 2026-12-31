@@ -1534,10 +1534,16 @@ function showShareStatus(text, done) {
 // shareRoute sends the waypoints to the share endpoint and copies the returned link,
 // with urlSuffix appended ('/gpx' for the public GPX download link).
 function shareRoute(urlSuffix) {
+  var body = { points: waypoints };
+  if (urlSuffix) {
+    // A GPX link needs the routed legs, exactly as exportRoute sends them.
+    if (!allLegsRouted('export')) return;
+    body.legs = legs.map(function(leg) { return { points: leg.points }; });
+  }
   authFetch('/api/share', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Twisty-CSRF': '1' },
-    body: JSON.stringify({ points: waypoints })
+    body: JSON.stringify(body)
   })
   .then(function(r) {
     if (!r.ok) {
