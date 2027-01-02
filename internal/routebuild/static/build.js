@@ -54,9 +54,8 @@ var dragState = null; // { type: 'reorder'|'insert', fromIndex: number|null }
 var SNAP_WARN_M = 150;
 var GAP_COLOR = '#f59e0b';
 
-var CIRCLED_DIGITS = ['①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩'];
 function waypointBadge(i) {
-  return i < CIRCLED_DIGITS.length ? CIRCLED_DIGITS[i] : '#' + (i + 1);
+  return String(i + 1);
 }
 
 function snapOf(leg, key) {

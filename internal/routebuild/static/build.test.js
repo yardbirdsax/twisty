@@ -110,19 +110,11 @@ function loadBuildJS(ctx) {
 
 // --- waypointBadge ---
 
-test('waypointBadge returns circled digit for 0', function() {
+test('waypointBadge returns the 1-based number as plain text', function() {
   var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.waypointBadge(0), '①');
-});
-
-test('waypointBadge returns circled digit for 9', function() {
-  var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.waypointBadge(9), '⑩');
-});
-
-test('waypointBadge returns #N for index >= 10', function() {
-  var ctx = loadBuildJS(makeCtx());
-  assert.equal(ctx.waypointBadge(10), '#11');
+  assert.equal(ctx.waypointBadge(0), '1');
+  assert.equal(ctx.waypointBadge(9), '10');
+  assert.equal(ctx.waypointBadge(10), '11');
 });
 
 // --- labelKey ---
