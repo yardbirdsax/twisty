@@ -69,6 +69,15 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       {{- include "twisty.scheduling" . | nindent 6 }}
+      # Existing volume files are root-owned but world-readable, which is all
+      # serving needs. New volumes are written by the same non-root user.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         # Downloads the extracts into one PBF, merging several with osmium
         # (the Valhalla image has no osmium, so this uses the Overpass image).
@@ -98,6 +107,10 @@ spec:
               else
                 mv /data/part0.osm.pbf /data/region.osm.pbf
               fi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             - name: data
               mountPath: /data
@@ -114,7 +127,9 @@ spec:
               valhalla_build_config --mjolnir-tile-dir /data/tiles \
                 --mjolnir-timezone /data/timezones.sqlite \
                 --mjolnir-admin /data/admins.sqlite > /data/valhalla.json
-              valhalla_build_timezones /data/valhalla.json > /data/timezones.sqlite
+              # Downloads into its working directory, which is not writable when
+              # running non-root.
+              (cd "$(mktemp -d)" && valhalla_build_timezones /data/valhalla.json > /data/timezones.sqlite)
               valhalla_build_admins --config /data/valhalla.json /data/region.osm.pbf
               valhalla_build_tiles -c /data/valhalla.json /data/region.osm.pbf
               rm /data/region.osm.pbf
@@ -123,6 +138,10 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             - name: data
               mountPath: /data
@@ -140,6 +159,10 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             - name: data
               mountPath: /data
@@ -188,11 +211,19 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       {{- include "twisty.scheduling" . | nindent 6 }}
-      # No pod securityContext: the image entrypoint runs as root to chown /db
-      # and drop to the overpass user, so the chart's non-root settings do not apply.
+      # The image entrypoint must start as root: it chowns /db and supervisord
+      # drops each service to the overpass or nginx user. Root keeps only the
+      # capabilities that needs.
       containers:
         - name: overpass
           image: {{ .Values.geo.overpass.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL"]
           # The image imports on first start (guarded by /db/init_done) and
           # then serves from the same volume, so restarts do not re-import.
           env:
