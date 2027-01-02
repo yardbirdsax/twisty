@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,11 +86,11 @@ func (c *Client) get(reqURL string) ([]byte, error) {
 	return body, nil
 }
 
-// Geocode queries Nominatim for address and returns the best result.
-// It prints resolution or disambiguation output to stdout unless Quiet is set.
+// Geocode queries Nominatim for address and returns the best match and its alternatives.
 func (c *Client) Geocode(address, label string) (Result, error) {
 	key := "s:" + strings.ToLower(strings.TrimSpace(address))
 	if r, ok := c.Cache.get(key); ok {
+		r.Cached = true
 		return r, nil
 	}
 
@@ -152,8 +153,7 @@ func (c *Client) Resolve(input, label string) (Result, error) {
 		return Result{}, err
 	}
 	if isCoord {
-		printf("%s: %g, %g (coordinates, no geocoding)\n", label, lat, lon)
-		return Result{Lat: lat, Lon: lon}, nil
+		return Result{Lat: lat, Lon: lon, Direct: true}, nil
 	}
 	return c.Geocode(input, label)
 }
@@ -229,6 +229,7 @@ func (c *Cache) get(key string) (Result, bool) {
 		delete(c.entries, key)
 		return Result{}, false
 	}
+	e.result.Alternatives = slices.Clone(e.result.Alternatives)
 	return e.result, true
 }
 
@@ -249,5 +250,6 @@ func (c *Cache) put(key string, r Result) {
 			clear(c.entries) // simple and bounded; the cache is only a short-lived courtesy
 		}
 	}
+	r.Alternatives = slices.Clone(r.Alternatives)
 	c.entries[key] = cacheEntry{result: r, expires: time.Now().Add(c.ttl)}
 }

@@ -1078,6 +1078,25 @@ func TestHandleGeocode_success(t *testing.T) {
 	}
 }
 
+func TestHandleGeocode_multipleResults(t *testing.T) {
+	nom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"lat":"1","lon":"2","display_name":"First"},{"lat":"3","lon":"4","display_name":"Second"}]`)
+	}))
+	defer nom.Close()
+
+	srv := &buildServer{geocoder: &geocode.Client{BaseURL: nom.URL}}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/api/geocode?q=place", nil)
+	out := captureStdout(t, func() { srv.handleGeocode(w, r) })
+	if out != "" {
+		t.Errorf("handleGeocode wrote to stdout: %q", out)
+	}
+	const want = `{"lat":1,"lon":2,"display_name":"First"}` + "\n"
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != want {
+		t.Fatalf("unexpected geocode response: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+}
+
 func TestHandleGeocode_noResults(t *testing.T) {
 	nominatimSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1093,6 +1112,9 @@ func TestHandleGeocode_noResults(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", w.Code)
 	}
+	if got := w.Body.String(); got != "could not geocode Waypoint \"nowhere\" — no results found\n" {
+		t.Errorf("unexpected error body: %q", got)
+	}
 }
 
 func TestHandleGeocode_missingQuery(t *testing.T) {
@@ -1103,6 +1125,9 @@ func TestHandleGeocode_missingQuery(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
+	}
+	if got := w.Body.String(); got != "missing query parameter q\n" {
+		t.Errorf("unexpected error body: %q", got)
 	}
 }
 

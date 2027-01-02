@@ -2,15 +2,13 @@ package geocode
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/yardbirdsax/twisty/internal/geo"
 )
 
-// Quiet suppresses the stdout confirmation lines, which carry the user's query.
-// Hosted mode sets it so request text never reaches the logs.
+// Quiet tells CLI callers to suppress location confirmations.
 var Quiet bool
 
 // Result holds a resolved geographic location.
@@ -18,6 +16,18 @@ type Result struct {
 	Lat         float64
 	Lon         float64
 	DisplayName string
+
+	Alternatives []Alternative `json:"-"`
+	Direct       bool          `json:"-"` // input was coordinates
+	Cached       bool          `json:"-"` // search was served from cache
+}
+
+// Alternative is a lower-ranked match in upstream order. Invalid coordinates
+// still occupy their original position in the list.
+type Alternative struct {
+	Lat, Lon    float64
+	DisplayName string
+	Valid       bool
 }
 
 // ToCoord converts a Result to a geo.Coord.
@@ -65,14 +75,7 @@ func parseLatLon(r nominatimResult) (float64, float64, error) {
 	return lat, lon, nil
 }
 
-func printf(format string, args ...any) {
-	if !Quiet {
-		fmt.Fprintf(os.Stdout, format, args...)
-	}
-}
-
-// processNominatimResults converts raw Nominatim results into a Result,
-// printing confirmation or disambiguation output to stdout.
+// processNominatimResults returns the best match and the remaining candidates.
 func processNominatimResults(results []nominatimResult, address, label string) (Result, error) {
 	if len(results) == 0 {
 		return Result{}, fmt.Errorf("could not geocode %s %q — %w", label, address, ErrNoResults)
@@ -84,27 +87,18 @@ func processNominatimResults(results []nominatimResult, address, label string) (
 		return Result{}, err
 	}
 
-	printf("%s: %q → %s (%.4f, %.4f)\n", label, address, best.DisplayName, bestLat, bestLon)
-
-	if len(results) > 1 {
-		limit := min(len(results)-1, 2)
-		for _, r := range results[1 : 1+limit] {
-			rLat, rLon, err := parseLatLon(r)
-			if err != nil {
-				continue
-			}
-			printf("  Also matched: %s (%.4f, %.4f)\n", r.DisplayName, rLat, rLon)
-		}
-		printf("  (Use coordinates directly to override, e.g. -%s \"%.4f,%.4f\")\n",
-			strings.ToLower(label), bestLat, bestLon)
+	result := Result{Lat: bestLat, Lon: bestLon, DisplayName: best.DisplayName}
+	for _, r := range results[1:] {
+		lat, lon, err := parseLatLon(r)
+		result.Alternatives = append(result.Alternatives, Alternative{
+			Lat: lat, Lon: lon, DisplayName: r.DisplayName, Valid: err == nil,
+		})
 	}
-
-	return Result{Lat: bestLat, Lon: bestLon, DisplayName: best.DisplayName}, nil
+	return result, nil
 }
 
-// Geocode queries Nominatim for the given address string and returns the
-// best result. It prints resolution or disambiguation output to stdout.
-// label is "Origin" or "Destination" for display purposes.
+// Geocode queries Nominatim for the given address and returns the best match
+// and its alternatives. The label identifies the location in errors.
 func Geocode(address, label string) (Result, error) {
 	return Default.Geocode(address, label)
 }

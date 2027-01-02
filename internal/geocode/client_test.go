@@ -96,6 +96,25 @@ func TestCacheSkipsUpstream(t *testing.T) {
 	}
 }
 
+func TestResolveCachedAlternatives(t *testing.T) {
+	var hits atomic.Int32
+	srv := fakeNominatim(t, &hits, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"lat":"1","lon":"2","display_name":"A"},{"lat":"3","lon":"4","display_name":"B"}]`)
+	})
+	c := &Client{BaseURL: srv.URL, Cache: NewCache(time.Minute, 10)}
+	for i := range 3 {
+		r, err := c.Resolve("place", "Start")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Cached != (i > 0) || len(r.Alternatives) != 1 || r.Alternatives[0].DisplayName != "B" {
+			t.Fatalf("lookup %d: %+v", i, r)
+		}
+		// Neither a fresh lookup nor a cache hit may expose the cached slice.
+		r.Alternatives[0].DisplayName = "changed"
+	}
+}
+
 func TestCacheExpires(t *testing.T) {
 	var hits atomic.Int32
 	srv := fakeNominatim(t, &hits, okSearch)

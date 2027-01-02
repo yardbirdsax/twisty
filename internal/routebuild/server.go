@@ -81,6 +81,8 @@ type Params struct {
 	DiagDir     string // where automatic high-CPU captures are written
 	RecordPath  string // if set (local mode only), append every /api/* request to this JSONL file
 
+	OnCenterResolved func(geocode.Result) // optional startup confirmation, never called for HTTP requests
+
 	NominatimURL     string // Nominatim base URL for geocoding
 	NominatimContact string // contact address added to the Nominatim User-Agent
 	GeocodeBounds    string // "minLon,minLat,maxLon,maxLat"; empty means unbounded (Pennsylvania when hosted)
@@ -161,6 +163,9 @@ func Run(p Params) error {
 	center, err := geocoder.ResolveWithRetry(p.Address, "Center", startupAttempts, startupRetryDelay)
 	if err != nil {
 		return fmt.Errorf("geocoding address: %w", err)
+	}
+	if p.OnCenterResolved != nil {
+		p.OnCenterResolved(center)
 	}
 
 	cacheDir := p.CacheDir
@@ -1354,7 +1359,6 @@ func (s *buildServer) handleGeocode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Geocode prints disambiguation output to stdout (side effect of processNominatimResults).
 	result, err := s.geo().Geocode(q, "Waypoint")
 	if err != nil {
 		if strings.Contains(err.Error(), "no results found") {

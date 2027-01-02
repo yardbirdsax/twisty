@@ -25,6 +25,9 @@ func newBuildCmd() *cobra.Command {
 			if err := applyHostedSecrets(&p); err != nil {
 				return err
 			}
+			p.OnCenterResolved = func(center geocode.Result) {
+				printResolution(cmd.OutOrStdout(), p.Address, "Center", center)
+			}
 			return routebuild.Run(p)
 		},
 	}

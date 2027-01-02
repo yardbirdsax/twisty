@@ -38,10 +38,14 @@ type execRandomParams struct {
 	tileSize    float64
 	noCache     bool
 	valhallaURL string
+	stdout      io.Writer
 	stderr      io.Writer
 }
 
 func execRandom(p execRandomParams) error {
+	if p.stdout == nil {
+		p.stdout = os.Stdout
+	}
 	stderr := p.stderr
 	if stderr == nil {
 		stderr = os.Stderr
@@ -84,6 +88,7 @@ func execRandom(p execRandomParams) error {
 	if err != nil {
 		return fmt.Errorf("geocode: %w", err)
 	}
+	printResolution(p.stdout, p.start, "Start", startResult)
 	startCoord := startResult.ToCoord()
 
 	// Derive the search radius.
@@ -322,6 +327,7 @@ func newRandomCmd() *cobra.Command {
 				tileSize:    tileSize,
 				noCache:     noCache,
 				valhallaURL: valhallaURL,
+				stdout:      cmd.OutOrStdout(),
 				stderr:      cmd.ErrOrStderr(),
 			})
 		},

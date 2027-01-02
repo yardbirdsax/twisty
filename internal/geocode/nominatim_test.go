@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -129,6 +130,9 @@ func TestGeocode_UserAgentAndSingleResult(t *testing.T) {
 	if got.DisplayName != "San Francisco, California, United States" {
 		t.Errorf("DisplayName = %q", got.DisplayName)
 	}
+	if len(got.Alternatives) != 0 {
+		t.Errorf("unexpected alternatives: %+v", got.Alternatives)
+	}
 }
 
 func TestGeocode_ZeroResults(t *testing.T) {
@@ -160,6 +164,13 @@ func TestGeocode_MultipleResults(t *testing.T) {
 	// Best result should be the first
 	if got.Lat != 39.7817 || got.Lon != -89.6501 {
 		t.Errorf("Result = %+v, want lat=39.7817 lon=-89.6501", got)
+	}
+	want := []Alternative{
+		{Lat: 37.2090, Lon: -93.2923, DisplayName: results[1].DisplayName, Valid: true},
+		{Lat: 42.1015, Lon: -72.5898, DisplayName: results[2].DisplayName, Valid: true},
+	}
+	if !slices.Equal(got.Alternatives, want) {
+		t.Errorf("alternatives = %+v, want %+v", got.Alternatives, want)
 	}
 }
 
